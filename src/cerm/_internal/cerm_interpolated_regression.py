@@ -15,7 +15,7 @@ from sklearn.preprocessing import SplineTransformer
 from .cerm_interpolated_krylov import (
     shared_shifted_krylov, shared_inverse_shifted_path, dual_rmse_interval, validation_row_rms,
 )
-from .cerm_interpolated_certificate import CertificateUnavailable, CertifiedRidgeBounds
+from .cerm_interpolated_certificate import CertificateUnavailable, CertifiedRidgeBounds, CertifiedGramBounds
 from .cerm_interpolated_operator import (
     TensorTableOperator, native_kernel_orders, matrix_free_ridge_path,
 )
@@ -317,8 +317,36 @@ def _certified_interval(cert,kind,vector,alpha,stats):
     return bounds
 
 
+def _certified_cholesky_proposal(centered,rhs,alpha,cert,stats):
+    """Use the independent objective certificate instead of a duplicate
+    BLAS residual test when the proposal is already accurately enclosed.
+
+    Any unsupported or loose certificate, failed factorization, or nonfinite
+    proposal takes the ordinary guarded direct path.
+    """
+    n = len(rhs)
+    system = np.array(centered,order="F",copy=True)
+    system.flat[::n+1] += alpha
+    try:
+        factor = linalg.cho_factor(system,lower=True,overwrite_a=True,check_finite=False)
+        solution = linalg.cho_solve(factor,rhs,check_finite=False)
+        if not np.isfinite(solution).all():
+            raise linalg.LinAlgError("nonfinite proposal")
+        solution -= solution.mean()
+        bound = _certified_interval(cert,"dual",solution,alpha,stats)
+        if np.isfinite(bound[1]) and bound[1]-bound[0] <= 1e-3*max(1.,bound[1]):
+            stats["duplicate_residual_checks_avoided"] += 1
+            return solution,bound
+    except (linalg.LinAlgError,FloatingPointError):
+        pass
+    stats["proposal_refinements"] += 1
+    solution = next(_positive_definite_path(centered,rhs,(alpha,)))
+    solution -= solution.mean()
+    return solution,_certified_interval(cert,"dual",solution,alpha,stats)
+
+
 def _verified_kernel_scores(K,cross,y,y_valid,alphas,incumbent,stats,
-                            max_steps,cert,bounds):
+                            max_steps,cert,bounds,*,direct_proposals=False):
     """Only outward certified intervals authorize pruning.
 
     The numerical solver, Gram construction and BLAS are not part of the
@@ -328,7 +356,13 @@ def _verified_kernel_scores(K,cross,y,y_valid,alphas,incumbent,stats,
     centered_cross = _center_cross_kernel(cross,means)
     ymean = float(y.mean())
     rhs = y-ymean
-    if cert is not None:
+    proposals = {}
+    if cert is not None and direct_proposals:
+        for alpha in alphas:
+            proposals[alpha],bounds[alpha] = _certified_cholesky_proposal(
+                centered,rhs,alpha,cert,stats)
+        stats["proposal_solves"] += len(proposals)
+    elif cert is not None:
         try:
             approx,residuals,steps = shared_inverse_shifted_path(
                 centered,rhs,alphas,max_steps=max_steps)
@@ -347,16 +381,21 @@ def _verified_kernel_scores(K,cross,y,y_valid,alphas,incumbent,stats,
     survivors = [alpha for alpha in alphas if not bounds[alpha][0]>best_upper]
     stats["intervals"] += len(alphas)
     stats["screened"] += len(alphas)-len(survivors)
-    stats["certified_pruned"] += len(alphas)-len(survivors)
+    excluded = len(alphas)-len(survivors)
+    stats["certified_pruned"] += excluded if not proposals else 0
+    stats["certified_excluded_after_solve"] += excluded if proposals else 0
     # Direct solves determine the survivor scores, just as in full search.
     # The certificate itself is independent of the direct solver.
-    for alpha,solution in zip(survivors,_positive_definite_path(centered,rhs,survivors)):
-        solution -= solution.mean()
+    solved = ((alpha,proposals[alpha]) for alpha in survivors) if proposals else zip(
+        survivors,_positive_definite_path(centered,rhs,survivors))
+    for alpha,solution in solved:
+        if not proposals:
+            solution -= solution.mean()
         prediction = ymean+centered_cross@solution
         score = float(np.sqrt(np.mean((prediction-y_valid)**2)))
         if not np.isfinite(score):
             raise linalg.LinAlgError("nonfinite direct validation score")
-        interval = _certified_interval(cert,"dual",solution,alpha,stats)
+        interval = bounds[alpha] if proposals else _certified_interval(cert,"dual",solution,alpha,stats)
         # Both enclosures refer to the same exact objective. Retain the
         # tighter intersection when they agree. A contradiction is an
         # implementation/environment failure, never grounds for pruning.
@@ -365,7 +404,7 @@ def _verified_kernel_scores(K,cross,y,y_valid,alphas,incumbent,stats,
         if intersection[0]>intersection[1]:
             raise CertificateUnavailable("inconsistent score enclosures")
         bounds[alpha] = intersection
-        stats["direct_solves"] += 1
+        stats["direct_solves"] += int(not proposals)
         yield alpha,score,intersection[1]
 
 
@@ -441,7 +480,7 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
             raise ValueError("interpolated state pilot is limited to 12 features")
         if self.max_order not in (1, 2, 3):
             raise ValueError("max_order must be 1, 2, or 3")
-        if self.solver not in ("direct","cholesky","krylov","inverse_krylov","certified"):
+        if self.solver not in ("direct","cholesky","krylov","inverse_krylov","certified","certified_fast","certified_fast_krylov"):
             raise ValueError("unknown interpolated solver")
         if self.kernel_backend not in ("numpy","native"):
             raise ValueError("kernel_backend must be numpy or native")
@@ -466,11 +505,14 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
             "screened":0,"intervals":0,"shared_paths":0,"krylov_iterations":0,
             "direct_solves":0,"krylov_fallbacks":0,"max_krylov_residual":0.,
             "certified_intervals":0,"certificate_unavailable":0,"certified_pruned":0,
-            "winner_certified":False,
+            "winner_certified":False,"fast_gram_certificates":0,"proposal_solves":0,
+            "certified_excluded_after_solve":0,"duplicate_residual_checks_avoided":0,
+            "proposal_refinements":0,"fallback_full_grid":False,
         }
         self.certificate_bounds_ = {}
-        cholesky_only = self.solver=="cholesky"
-        certified = self.solver=="certified"
+        fast_certified = self.solver in ("certified_fast","certified_fast_krylov")
+        cholesky_only = self.solver=="cholesky" or fast_certified
+        certified = self.solver in ("certified","certified_fast","certified_fast_krylov")
         self.matrix_free_diagnostics_ = []
         self.kernel_backend_counts_ = {"native":0,"numpy":0}
         incumbent_upper = np.inf
@@ -532,9 +574,15 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                             self.certificate_bounds_[knots,degree,order,alpha] = (0.,np.inf)
             elif primal_orders < last_order:
                 train_kernels = valid_kernels = None
+                checked_gram = False
                 if self.kernel_backend == "native":
-                    train_kernels = native_kernel_orders(left,left,last_order,self.native_threads)
-                    valid_kernels = native_kernel_orders(right,left,last_order,self.native_threads)
+                    if fast_certified:
+                        train_kernels = native_kernel_orders(left,left,last_order,self.native_threads,checked=True)
+                        valid_kernels = native_kernel_orders(right,left,last_order,self.native_threads,checked=True)
+                        checked_gram = train_kernels is not None and valid_kernels is not None
+                    if not checked_gram:
+                        train_kernels = native_kernel_orders(left,left,last_order,self.native_threads)
+                        valid_kernels = native_kernel_orders(right,left,last_order,self.native_threads)
                 if train_kernels is None or valid_kernels is None:
                     train_kernels = _kernel_orders(left,left,last_order)
                     valid_kernels = _kernel_orders(right,left,last_order)
@@ -547,11 +595,21 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                         continue
                     self.selection_solver_counts_["kernel"] += 1
                     if certified:
-                        cert = _make_certificate(left,right,order,y_train,y_valid,self.screening_diagnostics_)
+                        cert = None
+                        if checked_gram:
+                            try:
+                                cert = CertifiedGramBounds(left,right,order,y_train,y_valid,K,cross)
+                            except (CertificateUnavailable,FloatingPointError):
+                                pass
+                            else:
+                                self.screening_diagnostics_["fast_gram_certificates"] += 1
+                        if cert is None:
+                            cert = _make_certificate(left,right,order,y_train,y_valid,self.screening_diagnostics_)
                         bounds = {}
                         for alpha,rmse,upper in _verified_kernel_scores(
                             K,cross,y_train,y_valid,_ALPHAS,incumbent_upper,
-                            self.screening_diagnostics_,self.krylov_steps,cert,bounds
+                            self.screening_diagnostics_,self.krylov_steps,cert,bounds,
+                            direct_proposals=self.solver=="certified_fast"
                         ):
                             rows.append((rmse,widths[order-1],knots,degree,order,alpha))
                             incumbent_upper = min(incumbent_upper,upper)
@@ -587,6 +645,29 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                 and np.isfinite(upper) and upper<other_lower)
             self.screening_diagnostics_["winner_interval"] = self.certificate_bounds_.get(winner,(0.,np.inf))
             self.screening_diagnostics_["other_lower_bound"] = other_lower
+            if (fast_certified and not self.screening_diagnostics_["winner_certified"]
+                    and self.screening_diagnostics_["duplicate_residual_checks_avoided"]):
+                # If the exact winner is not separated, unchecked proposals
+                # must not decide a numerical tie. Re-run the guarded full
+                # grid and retain the attempted certificate diagnostics.
+                diagnostics = self.screening_diagnostics_
+                bounds = self.certificate_bounds_
+                reference = InterpolatedStateRegressor(
+                    random_state=self.random_state,max_order=self.max_order,
+                    solver="direct",kernel_backend=self.kernel_backend,
+                    large_solver=self.large_solver,krylov_steps=self.krylov_steps,
+                    native_threads=self.native_threads).fit(X,y)
+                diagnostics["fallback_full_grid"] = True
+                for name,value in vars(reference).items():
+                    if name.endswith("_"):
+                        setattr(self,name,value)
+                self.screening_diagnostics_ = diagnostics
+                self.certificate_bounds_ = bounds
+                key = self.selection_[2:]
+                diagnostics["winner_interval"] = bounds.get(key,(0.,np.inf))
+                diagnostics["other_lower_bound"] = min(
+                    (b[0] for k,b in bounds.items() if k!=key),default=np.inf)
+                return self
         self.selection_rows_ = rows
         self.n_features_in_ = X.shape[1]
         self.design_ = InterpolatedStateDesign(knots, degree, order).fit(X)
@@ -600,11 +681,16 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                 matrix_free_ridge_path(op,y,(alpha,),self.krylov_steps))
             self.matrix_free_diagnostics_.append({**diagnostic,"backend":op.backend,"refit":True})
         else:
-            A = self.design_.transform(X)
-            if len(X) < A.shape[1] and len(X) <= _DENSE_SYSTEM_LIMIT:
+            # The fast certified paths already have the univariate basis
+            # and coordinate layout. Refit dual coefficients through the
+            # implicit adjoint rather than constructing the final CSR.
+            if len(X)<width and len(X)<=_DENSE_SYSTEM_LIMIT:
                 kernels = None
                 if self.kernel_backend == "native":
-                    kernels = native_kernel_orders(parts,parts,order,self.native_threads)
+                    if fast_certified:
+                        kernels = native_kernel_orders(parts,parts,order,self.native_threads,checked=True)
+                    if kernels is None:
+                        kernels = native_kernel_orders(parts,parts,order,self.native_threads)
                 if kernels is None:
                     for K in _kernel_orders(parts,parts,order):
                         pass
@@ -613,9 +699,19 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                 centered,means = _center_train_kernel(K)
                 dual = next(_positive_definite_path(centered,y-y.mean(),(alpha,)))
                 dual -= dual.mean()
-                self.coef_ = np.asarray(A.T@dual).ravel()
+                if fast_certified:
+                    op = TensorTableOperator(parts,order,native=self.kernel_backend=="native")
+                    self.coef_ = op.rmatvec(dual)
+                else:
+                    A = self.design_.transform(X)
+                    self.coef_ = np.asarray(A.T@dual).ravel()
                 self.intercept_ = float(y.mean()-means@dual)
             else:
+                if fast_certified:
+                    for A in _design_orders(parts,order):
+                        pass
+                else:
+                    A = self.design_.transform(X)
                 self.coef_,self.intercept_ = next(_ridge_path(A,y,(alpha,)))
         return self
 

@@ -208,3 +208,115 @@ def test_cholesky_mode_keeps_full_architecture_and_alpha_grid():
     assert model.selection_evaluations_==model.full_search_evaluations_
     assert {r[-1] for r in model.selection_rows_}==set(_ALPHAS)
     np.testing.assert_allclose(model.predict(X),direct.predict(X),atol=1e-10,rtol=0)
+
+
+@pytest.mark.parametrize("order",[1,2,3])
+def test_checked_inverted_kernel_and_gram_certificate_exact(order):
+    from cerm._internal.cerm_interpolated_certificate import CertifiedGramBounds
+    from cerm._internal.cerm_interpolated_operator import native_kernel_orders
+
+    _native_required()
+    # Include absent validation states, zero supports, fractional weights,
+    # and non-dyadic decimal inputs interpreted as exact binary64.
+    rng = np.random.default_rng(202)
+    left = [sparse.csr_matrix(v) for v in (
+        [[.1,.9,0],[.3,.7,0],[0,0,1],[0,0,0],[.4,.6,0]],
+        [[.3,.7],[.7,.3],[0,1],[.4,.6],[.9,.1]],
+        [[.8,.2],[.2,.8],[.5,.5],[.9,.1],[0,1]],
+    )]
+    right = [sparse.csr_matrix(v) for v in (
+        [[.9,.1,0],[.5,.5,0],[0,0,0]],
+        [[0,1],[.3,.7],[.6,.4]],
+        [[.2,.8],[.4,.6],[.5,.5]],
+    )]
+    K = native_kernel_orders(left,left,order,3,checked=True)
+    C = native_kernel_orders(right,left,order,3,checked=True)
+    if K is None or C is None:
+        pytest.skip("checked inverted kernel unavailable")
+    A,B = _exact_design(left,order),_exact_design(right,order)
+    y,yv = rng.normal(size=len(A)),rng.normal(size=len(B))
+    cert = CertifiedGramBounds(left,right,order,y,yv,K[-1],C[-1])
+    # Every native Gram entry meets the claimed entrywise error budget.
+    u = Fraction(1,2**53)
+    for rows,native in ((A,K[-1]),(B,C[-1])):
+        for i,a in enumerate(rows):
+            for j,b in enumerate(A):
+                exact = _dot(a,b)
+                rounded = _f(native[i,j])
+                assert abs(exact-rounded) <= 8*cert.kernel_steps*u*rounded
+    for alpha in (.001,.1,1.):
+        squared = _exact_rmse_squared(A,B,list(map(_f,y)),list(map(_f,yv)),_f(alpha))
+        Af = np.array(A,dtype=float)
+        centered = Af-Af.mean(axis=0)
+        dual = np.linalg.solve(centered@centered.T+alpha*np.eye(len(y)),y-y.mean())
+        for x in (dual,dual+rng.normal(scale=.2,size=dual.shape),dual+1.):
+            low,high = cert.dual(x,alpha)
+            assert _f(low)**2<=squared<=_f(high)**2
+
+
+@pytest.mark.parametrize("solver",["certified_fast","certified_fast_krylov"])
+def test_fast_verified_modes_match_reference(solver):
+    _native_required()
+    rng = np.random.default_rng(86)
+    X = rng.uniform(-1,1,(170,3))
+    y = X[:,0]*X[:,1]+X[:,2]**2+.08*rng.normal(size=len(X))
+    full = InterpolatedStateRegressor(random_state=17,kernel_backend="native").fit(X,y)
+    model = InterpolatedStateRegressor(random_state=17,solver=solver,
+                                       kernel_backend="native",native_threads=2).fit(X,y)
+    info = model.screening_diagnostics_
+    assert model.selection_[2:]==full.selection_[2:]
+    np.testing.assert_allclose(model.predict(X),full.predict(X),atol=1e-9,rtol=0)
+    assert info["fast_gram_certificates"]>0
+    assert info["winner_certified"]
+    assert len(model.certificate_bounds_)==full.full_search_evaluations_
+    assert info["screened"]+model.selection_evaluations_==full.full_search_evaluations_
+    if solver=="certified_fast":
+        assert info["proposal_solves"]>0
+        assert info["duplicate_residual_checks_avoided"]>0
+        assert info["certified_excluded_after_solve"]>0
+        assert info["certified_pruned"]==0
+    else:
+        assert info["proposal_solves"]==0
+        assert info["certified_pruned"]>0
+
+
+def test_fast_tie_uses_guarded_full_grid():
+    _native_required()
+    rng = np.random.default_rng(123)
+    X = rng.normal(size=(90,3))
+    y = np.full(len(X),5.)
+    model = InterpolatedStateRegressor(solver="certified_fast",kernel_backend="native").fit(X,y)
+    assert not model.screening_diagnostics_["winner_certified"]
+    assert model.screening_diagnostics_["fallback_full_grid"]
+    assert model.selection_evaluations_==model.full_search_evaluations_
+    np.testing.assert_allclose(model.predict(X),y,atol=1e-12,rtol=0)
+
+
+def test_unsupported_fast_gram_exponent_uses_local_certificate():
+    from cerm._internal.cerm_interpolated_certificate import CertifiedGramBounds
+    from cerm._internal.cerm_interpolated_operator import native_kernel_orders
+
+    _native_required()
+    left = [sparse.csr_matrix([[2.**-190,1.],[.3,.7]])]
+    K = native_kernel_orders(left,left,1,1,checked=True)
+    if K is None:
+        pytest.skip("checked inverted kernel unavailable")
+    y = np.array([0.,1.])
+    with pytest.raises(CertificateUnavailable,match="exponent"):
+        CertifiedGramBounds(left,left,1,y,y,K[-1],K[-1])
+    local = CertifiedRidgeBounds(left,left,1,y,y)
+    low,high = local.dual(np.array([-.1,.1]),.1)
+    assert 0<=low<=high<np.inf
+
+
+def test_fast_mode_fails_open_without_verified_native_arithmetic(monkeypatch):
+    rng = np.random.default_rng(9)
+    X = rng.normal(size=(70,3))
+    y = X[:,0]+.1*rng.normal(size=len(X))
+    monkeypatch.setattr(NativeTrainingCore,"interpolated_binary64_ok",lambda self:False)
+    model = InterpolatedStateRegressor(solver="certified_fast",kernel_backend="native").fit(X,y)
+    info = model.screening_diagnostics_
+    assert info["fast_gram_certificates"]==0
+    assert info["screened"]==0
+    assert not info["winner_certified"]
+    assert model.selection_evaluations_==model.full_search_evaluations_

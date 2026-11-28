@@ -38,7 +38,7 @@ class PackedSplineBasis:
             self.values[rows,j,position] = p.data
 
 
-def native_kernel_orders(left, right, order, threads=1):
+def native_kernel_orders(left, right, order, threads=1, *, checked=False):
     from .cerm_training_core_runtime import TrainingCoreUnavailable, load_native_training_core
 
     # Both train and validation splines have the same support bound, but
@@ -48,7 +48,7 @@ def native_kernel_orders(left, right, order, threads=1):
     a = PackedSplineBasis(left, slots)
     b = a if left is right else PackedSplineBasis(right, slots)
     try:
-        return load_native_training_core().interpolated_kernel(a,b,order,threads)
+        return load_native_training_core().interpolated_kernel(a,b,order,threads,checked=checked)
     except (TrainingCoreUnavailable, OSError):
         return None
 

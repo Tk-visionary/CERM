@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cmath>
+#include <atomic>
 #include <cfenv>
 #include <cfloat>
 #include <limits>
@@ -1758,6 +1759,114 @@ extern "C" CERM_EXPORT int cerm_interpolated_kernel_f64(
         begin=end;
     }
     for(auto& thread:threads) thread.join();
+    return 0;
+}
+
+extern "C" CERM_EXPORT int cerm_interpolated_binary64_ok();
+
+// Checked local-support kernel with a right-side inverted index. Within a
+// row, every g_j entry accumulates matching coordinates in increasing left
+// support order, as in the original merge kernel. Nonnegative polynomial
+// recurrence is unchanged. Per-worker buffers are O(n_right).
+extern "C" CERM_EXPORT int cerm_interpolated_kernel_checked_f64(
+    const int32_t* li, const double* lv, int nl,
+    const int32_t* ri, const double* rv, int nr,
+    int d, int slots, int order, int symmetric, int n_threads, double* out) {
+    if(!cerm_interpolated_binary64_ok()) return -8;
+    if(!li || !lv || !ri || !rv || !out || nl<1 || nr<1 || d<1 || d>12 ||
+       slots<1 || slots>32 || order<1 || order>3 || (symmetric && nl!=nr)) return -1;
+    using Entry = std::pair<int,double>;
+    const size_t stride=size_t(d)*slots;
+    const size_t plane=size_t(nl)*nr;
+    // State cards need not equal the observed maximum; unobserved states
+    // have empty posting lists. The research design caps their count.
+    std::vector<std::vector<std::vector<Entry>>> index(d);
+    for(int f=0;f<d;++f) {
+        int largest=-1;
+        for(int j=0;j<nr;++j) {
+            const size_t pos=size_t(j)*stride+size_t(f)*slots;
+            for(int a=0;a<slots && ri[pos+a]>=0;++a) largest=std::max(largest,ri[pos+a]);
+        }
+        if(largest>4095) return -2;
+        index[f].resize(largest+1);
+        for(int j=0;j<nr;++j) {
+            const size_t pos=size_t(j)*stride+size_t(f)*slots;
+            for(int a=0;a<slots && ri[pos+a]>=0;++a)
+                index[f][ri[pos+a]].emplace_back(j,rv[pos+a]);
+        }
+    }
+    std::atomic<bool> ok{true};
+    auto worker=[&](int begin,int end) {
+        if(!cerm_interpolated_binary64_ok()) {
+            ok.store(false,std::memory_order_relaxed); return;
+        }
+        std::vector<double> g(nr),e1(nr),e2(nr),e3(nr);
+        for(int i=begin;i<end;++i) {
+            const int start=symmetric?i:0;
+            std::fill(e1.begin()+start,e1.end(),0.);
+            std::fill(e2.begin()+start,e2.end(),0.);
+            std::fill(e3.begin()+start,e3.end(),0.);
+            for(int f=0;f<d;++f) {
+                std::fill(g.begin()+start,g.end(),0.);
+                const size_t pos=size_t(i)*stride+size_t(f)*slots;
+                for(int a=0;a<slots && li[pos+a]>=0;++a) {
+                    const int state=li[pos+a];
+                    if(size_t(state)>=index[f].size()) continue;
+                    const double weight=lv[pos+a];
+                    const auto& entries=index[f][state];
+                    auto it=std::lower_bound(entries.begin(),entries.end(),start,
+                        [](const Entry& e,int row){return e.first<row;});
+                    for(;it!=entries.end();++it) g[it->first]+=weight*it->second;
+                }
+                if(order>=3) for(int j=start;j<nr;++j) e3[j]+=e2[j]*g[j];
+                if(order>=2) for(int j=start;j<nr;++j) e2[j]+=e1[j]*g[j];
+                for(int j=start;j<nr;++j) e1[j]+=g[j];
+            }
+            for(int j=start;j<nr;++j) {
+                const size_t pos=size_t(i)*nr+j, mirror=size_t(j)*nr+i;
+                out[pos]=e1[j];
+                if(symmetric) out[mirror]=e1[j];
+                if(order>=2) {
+                    out[plane+pos]=e1[j]+e2[j];
+                    if(symmetric) out[plane+mirror]=out[plane+pos];
+                }
+                if(order>=3) {
+                    out[2*plane+pos]=e1[j]+e2[j]+.25*e3[j];
+                    if(symmetric) out[2*plane+mirror]=out[2*plane+pos];
+                }
+            }
+        }
+    };
+    const int nt=std::max(1,std::min(std::min(n_threads,nl),16));
+    std::vector<std::thread> threads;
+    int begin=0;
+    for(int t=1;t<=nt;++t) {
+        const int end=t==nt?nl:(symmetric?int(nl*(1.-std::sqrt(1.-double(t)/nt))):nl*t/nt);
+        if(t==nt) worker(begin,end);
+        else if(end>begin) threads.emplace_back(worker,begin,end);
+        begin=end;
+    }
+    for(auto& thread:threads) thread.join();
+    return ok.load(std::memory_order_relaxed)?0:-8;
+}
+
+// Signed/absolute dot of a nonnegative dense represented kernel. The
+// caller checks operand exponent and dimension budgets and propagates
+// the kernel-entry error in addition to the dot-product error.
+extern "C" CERM_EXPORT int cerm_interpolated_dense_dot_abs_f64(
+    const double* matrix, int n, int m, const double* x, double* out, double* absolute) {
+    if(!matrix || !x || !out || !absolute || n<1 || m<1) return -1;
+    if(!cerm_interpolated_binary64_ok()) return -8;
+    for(int i=0;i<n;++i) {
+        const double* row=matrix+size_t(i)*m;
+        double value=0., mass=0.;
+        for(int j=0;j<m;++j) {
+            value+=row[j]*x[j];
+            mass+=row[j]*std::abs(x[j]);
+        }
+        out[i]=value;
+        absolute[i]=mass;
+    }
     return 0;
 }
 

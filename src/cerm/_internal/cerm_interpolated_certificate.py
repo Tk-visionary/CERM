@@ -58,6 +58,11 @@ class Interval:
             raise CertificateUnavailable("invalid nonnegative multiplier")
         return Interval(_down(self.lo*value),_up(self.hi*value)).checked()
 
+    def multiply(self,other):
+        products = np.stack((self.lo*other.lo,self.lo*other.hi,
+                             self.hi*other.lo,self.hi*other.hi))
+        return Interval(_down(products.min(axis=0)),_up(products.max(axis=0))).checked()
+
     def divide(self,value):
         if not np.isfinite(value) or value<=0:
             raise CertificateUnavailable("invalid positive divisor")
@@ -99,14 +104,13 @@ class Interval:
         lo,hi = np.ravel(self.lo),np.ravel(self.hi)
         if len(lo)==0:
             return Interval.point(0.)
+        width = 1 << (len(lo)-1).bit_length()
+        if width!=len(lo):
+            lo = np.pad(lo,(0,width-len(lo)))
+            hi = np.pad(hi,(0,width-len(hi)))
         while len(lo)>1:
-            pairs = len(lo)//2
-            low = _down(lo[:2*pairs:2]+lo[1:2*pairs:2])
-            high = _up(hi[:2*pairs:2]+hi[1:2*pairs:2])
-            if len(lo)%2:
-                low = np.r_[low,lo[-1]]
-                high = np.r_[high,hi[-1]]
-            lo,hi = low,high
+            lo = _down(lo[::2]+lo[1::2])
+            hi = _up(hi[::2]+hi[1::2])
         return Interval(lo[0],hi[0]).checked()
 
     def mean(self):
@@ -249,3 +253,131 @@ class CertifiedRidgeBounds:
         pred = self.train.apply(w)
         residual = pred-pred.mean()+x.positive_scale(alpha)-self.centered_y
         return self._expand(self._score(w,pred),residual,alpha,True)
+
+
+class CertifiedGramBounds:
+    """Fast dual residual certificate from a checked native nonnegative Gram.
+
+    Both K and cross must come from the checked native kernel on exactly
+    the supplied canonical spline supports. This is an internal contract;
+    no external arbitrary matrix is accepted by the estimator.
+    """
+
+    def __init__(self,left,right,order,y,y_valid,K,cross):
+        from .cerm_training_core_runtime import load_native_training_core
+        self.core = load_native_training_core()
+        if not self.core.interpolated_binary64_ok():
+            raise CertificateUnavailable("binary64 environment unavailable")
+        # Restrict the fast proof to normal products in the kernel recurrence.
+        # The existing local-table proof covers wider exponents.
+        if not 1<=order<=3 or len(left)!=len(right) or not 1<=len(left)<=12:
+            raise CertificateUnavailable("unsupported Gram certificate layout")
+        slots = 1
+        for part in (*left,*right):
+            if not part.has_canonical_format or not np.isfinite(part.data).all():
+                raise CertificateUnavailable("noncanonical Gram basis")
+            v = part.data[part.data!=0.]
+            if np.any(v<2.**-140) or np.any(v>2.):
+                raise CertificateUnavailable("Gram basis exponent budget")
+            slots = max(slots,int(np.diff(part.indptr).max(initial=0)))
+        if slots>32:
+            raise CertificateUnavailable("Gram support budget")
+        self.K = self._matrix(K)
+        self.cross = self._matrix(cross)
+        n = len(y)
+        if self.K.shape!=(n,n) or self.cross.shape!=(len(y_valid),n):
+            raise CertificateUnavailable("Gram certificate shape mismatch")
+        # Nonnegative sums/products: every expanded monomial's rounding
+        # factors occur along at most 3 univariate paths (<=slots+1 each),
+        # at most 3 elementary-symmetric recurrences (<=2*d+2 each),
+        # and final weighted sum. The following integer budget dominates.
+        self.kernel_steps = 8*(len(left)+slots+4)
+        self.y = Interval.point(y).checked()
+        self.mean = self.y.mean()
+        self.centered_y = self.y-self.mean
+        self.y_valid = Interval.point(y_valid).checked()
+        # A loose but cheap row-norm bound is enough for accurate proposals.
+        # Compute the same outward squared-norm recurrence as VerifiedTable,
+        # without constructing candidate table operators.
+        self.row_rms = float(_up(self._row_norm(left,order)+self._row_norm(right,order)))
+        self.K_one = self._row_sum_bound(self.K)
+        self.cross_one = self._row_sum_bound(self.cross)
+
+    def _row_sum_bound(self,K):
+        # The exact nonnegative entry is <= rounded entry*(1+8ku).
+        # A uniform row-sum bound avoids an additional dense dot. The
+        # centering correction is normally tiny (the dual is near centered),
+        # and this wider bound remains safe even for arbitrary vectors.
+        factor = _up(1.+8*self.kernel_steps*_U)
+        upper = _up(_up(float(K.max())*factor)*K.shape[1])
+        return Interval(np.zeros(K.shape[0]),np.full(K.shape[0],upper)).checked()
+
+    @staticmethod
+    def _matrix(K):
+        K = np.ascontiguousarray(K,dtype=np.float64)
+        if (K.ndim!=2 or not np.isfinite(K).all() or np.any(K<0.)
+                or np.any(K>2.**30) or np.any((K!=0.)&(K<2.**-600))
+                or max(K.shape)>2**24):
+            raise CertificateUnavailable("Gram dot exponent/size budget")
+        return K
+
+    @staticmethod
+    def _row_norm(parts,order):
+        g = []
+        for part in parts:
+            # Each row has at most 32 entries. Dense positive reduction with
+            # explicit outward steps keeps this independent of BLAS.
+            w = part.toarray()
+            total = np.zeros(len(w))
+            for column in w.T:
+                total = _up(total+_up(column*column))
+            g.append(total)
+        acc = [np.zeros_like(g[0]) for _ in range(order)]
+        for j,x in enumerate(g):
+            for k in range(min(j+1,order)-1,0,-1):
+                acc[k] = _up(acc[k]+_up(acc[k-1]*x))
+            acc[0] = _up(acc[0]+x)
+        total = acc[0]
+        for k in range(1,order):
+            total = _up(total+_up(acc[k]/(k*k)))
+        return float(Interval(np.zeros_like(total),total).mean().sqrt().hi)
+
+    def _point(self,K,x):
+        x = np.asarray(x,dtype=np.float64)
+        if (not np.isfinite(x).all() or np.any(np.abs(x)>_MAX)
+                or np.any((x!=0.)&(np.abs(x)<_MIN))):
+            raise CertificateUnavailable("Gram vector exponent budget")
+        try:
+            midpoint,absolute = self.core.interpolated_dense_dot_abs(K,x)
+        except TrainingCoreUnavailable as exc:
+            raise CertificateUnavailable("verified Gram dot unavailable") from exc
+        if (not np.isfinite(midpoint).all() or not np.isfinite(absolute).all()
+                or np.any(absolute<0.)):
+            raise CertificateUnavailable("invalid verified dense dot")
+        # Native kernel recurrence has no negative terms: entrywise relative
+        # error <= gamma_kernel_steps. Dense dot then adds <=m+1 roundings.
+        # All nonzero dot products are >=2^-800, their dyadic lattice (with
+        # FMA) no finer than 2^-904, so no underflow; upper exponents bounded.
+        # Composing both errors and converting exact absolute sum to the
+        # computed one is dominated by this deliberately loose dyadic radius.
+        factor = 8*(K.shape[1]+self.kernel_steps+8)*_U
+        radius = _up(factor*absolute)
+        return Interval(_down(midpoint-radius),_up(midpoint+radius)).checked()
+
+    def dual(self,solution,alpha):
+        x = Interval.point(solution).checked()
+        if not np.isfinite(alpha) or alpha<=0:
+            raise CertificateUnavailable("invalid ridge shift")
+        mean_x = x.mean()
+        pred = self._point(self.K,x.lo)-self.K_one.multiply(mean_x)
+        valid = self._point(self.cross,x.lo)-self.cross_one.multiply(mean_x)
+        mean_pred = pred.mean()
+        residual = pred-mean_pred+x.positive_scale(alpha)-self.centered_y
+        score = (valid+self.mean-mean_pred-self.y_valid).rms()
+        denom = float(_down(2.*Interval.point(alpha).sqrt().lo))
+        if denom<=0:
+            raise CertificateUnavailable("invalid ridge denominator")
+        radius = _up(_up(self.row_rms*residual.norm().hi)/denom)
+        result = Interval(np.maximum(0.,_down(score.lo-radius)),
+                          _up(score.hi+radius)).checked()
+        return float(result.lo),float(result.hi)

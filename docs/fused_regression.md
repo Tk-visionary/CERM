@@ -255,7 +255,8 @@ accordance with the benchmark policy.
 ### Experimental shifted and matrix-free solvers
 
 The internal interpolated estimator accepts `solver="direct"` (default),
-`"cholesky"`, `"krylov"`, `"inverse_krylov"`, and `"certified"`.
+`"cholesky"`, `"krylov"`, `"inverse_krylov"`, `"certified"`,
+`"certified_fast"`, and `"certified_fast_krylov"`.
 The Cholesky option evaluates the complete grid and uses repeated dense
 Cholesky factorizations rather than a shared Householder reduction when a
 bounded dense solve is available. It retains the residual checks and
@@ -360,6 +361,64 @@ evaluation, the final refit, floating-point prediction equivalence in all
 environments, or a machine-checked proof of the compiler. Large sparse
 candidates currently receive no finite certificate. The existing direct
 and heuristic Krylov paths remain available.
+
+### Faster verified dense search
+
+The two optional fast certified modes share an inverted-index native
+kernel. Each feature's right-hand nonzero state supports are indexed by
+state, and each left row accumulates only matching postings. The original
+nonnegative elementary-symmetric recurrence is unchanged. Every native
+worker checks its binary64 arithmetic environment; the legacy kernel is
+unmodified. Thread count is explicit and no BLAS implementation is
+required for the certificate.
+
+For canonical nonnegative spline supports with at most 12 features and
+32 slots per row, nonzero weights in [2^-140, 2], the fast proof bounds
+the nonnegative native Gram recurrence entrywise. Each term has at most
+three univariate dot paths (at most slots+1 roundings per path), the
+order-at-most-three recurrence (at most 2d+2 roundings per path), and a
+final weighted sum. The conservative path budget k=8(d+slots+4)
+dominates this count. Products of at most six nonzero weights and a
+factor of one quarter stay normal, and sums do not overflow in this
+budget. Positivity permits a relative gamma_k error bound even for
+very sparse kernels.
+
+A second budget requires nonzero stored Gram entries >=2^-600 and
+<=2^30 and nonzero vector entries between 2^-200 and 2^120 in magnitude.
+The independently checked native dense signed/absolute dot of m terms
+encloses the exact Gram action with radius
+8(m+k+8)u times the computed absolute dot, rounded outward. This
+dominates both the entrywise Gram error and accumulation error; the
+exponent budget prevents overflow and nonzero subnormal intermediate
+products. Centering is enclosed explicitly, including the correction
+for a nonzero mean of the supplied dual vector using an upper bound on
+the exact Gram row sums. The resulting residual and validation score
+intervals use the same singular-value inequality as the local-table
+certificate. If a fast Gram certificate cannot be constructed, the
+local-table certificate is attempted instead. An unavailable individual
+bound cannot prune.
+
+`certified_fast` computes Cholesky proposals for all dual penalties,
+then certifies score separation. Sufficiently narrow independent
+intervals avoid duplicating the BLAS residual check; loose or missing
+intervals and factorization failures use the ordinary guarded solver.
+The width threshold is only a computational policy, not a condition
+that authorizes pruning. If a strict winner is not certified and any
+duplicate checks were skipped, a guarded full-grid fit determines the
+numerical result. Diagnostics distinguish `certified_excluded_after_solve`
+from `certified_pruned`: this mode does not claim to save factorizations
+for already solved candidates.
+
+`certified_fast_krylov` retains the shared inverse-shift path, so
+strict interval separation can genuinely avoid individual direct solves.
+Both fast paths use the implicit native adjoint in the selected dual
+refit, avoiding the final explicit CSR, and retain coefficient-table
+prediction. The certified objective remains the exact represented
+training-side validation problem, not the final refit or upstream spline
+calculation. Both modes are research-only, with no default promotion.
+Timing depends on BLAS, CPU load and requested threads. A fast full-grid
+certificate is not evidence that every split or the Krylov path will
+complete in less than one second.
 
 ### Research-only adaptive gate
 
