@@ -1,7 +1,6 @@
 # Model inspection
 
-CERM exposes one task-neutral inspection workflow for the three primary
-estimators:
+CERM exposes one task-neutral inspection workflow for fitted public estimators:
 
 ```python
 from cerm import inspect_model
@@ -40,7 +39,7 @@ ranking and does not claim causal importance.
 ## Interaction table
 
 `interaction_table(model)` reports representation-level interactions with named
-features. Current row kinds are `pair`, `fine_pair`, and `block`. Regression and
+features. Current row kinds are `pair`, `fine_pair`, and `block`. Historical Ridge and
 generalized regression expose selected pair terms. Binary classification can
 additionally expose fine pairs and conditional blocks.
 
@@ -54,7 +53,8 @@ metadata such as the directed block gate state.
 This is intended for notebooks, experiment review, and debugging. It is a
 structural description, not an importance ranking.
 
-Composite estimators such as independent one-vs-rest or multi-output bundles may
+Composite estimators such as default fused regression, independent one-vs-rest,
+or multi-output bundles may
 not have one globally meaningful structure; in that case the compact structural
 tables are empty rather than combining incompatible per-head representations
 silently.

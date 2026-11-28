@@ -5,11 +5,15 @@ Python import name is `cerm`.
 
 ## Install from PyPI
 
-After the first public release is available on PyPI:
+CERM is distributed as an alpha release. To include pre-releases:
 
 ```bash
-python -m pip install CERM
+python -m pip install --pre CERM
 ```
+
+To reproduce the initial public release, use `python -m pip install CERM==1.0.0a1`.
+Documentation in a development checkout can describe changes that have not yet
+been published to PyPI; install the corresponding source revision to use them.
 
 Verify the environment with:
 
@@ -20,8 +24,7 @@ python -c "import cerm; print(cerm.__version__)"
 
 ## Install from a source checkout
 
-Until the first PyPI release is visible, or when testing unreleased changes,
-install the repository directly:
+When testing unreleased changes, install the desired repository revision directly:
 
 ```bash
 python -m pip install -e .
@@ -69,8 +72,10 @@ Then install the generated wheel from `dist/`:
 python -m pip install dist/cerm-*.whl
 ```
 
-The core wheel is pure Python. Native prediction compilation is optional and
-requires a compatible local C++ compiler. Semantic and optimized Python
+The ordinary Python estimator path does not require a compiler. Native
+prediction compilation requires a compatible local C++ compiler; optional
+training kernels may use a compatible prebuilt library or a locally compiled
+library when available. Semantic and optimized Python
 prediction backends remain available without a compiler.
 
 ## Supported input scope

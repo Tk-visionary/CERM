@@ -91,15 +91,21 @@ refits a compact loss-specific head on the sparse state design.
 - `loss="quantile"` estimates a requested conditional quantile through the
   `quantile` parameter.
 - `loss="poisson"` estimates a non-negative conditional mean with a log link.
+- `loss="gamma"` supports strictly positive targets with a log link.
+- `loss="tweedie"` supports non-negative targets and a log link with
+  `1 < tweedie_power < 2`.
 - `loss="multi_quantile"` fits several requested quantiles on one shared
   representation/design. `quantiles` must be strictly increasing. The default
   `non_crossing="cumulative_max"` applies a deterministic monotone correction
   at prediction time.
 
-Poisson accepts fixed additive `offset` and positive `exposure` arrays. The
-implementation uses the exact rate-model transformation
-`target=y/exposure`, `weight=weight*exposure`; an offset is incorporated through
-`exp(offset)`. New-observation offsets/exposures must be supplied to `predict`.
+Poisson, Gamma, and Tweedie accept fixed additive log-link `offset` and positive
+`exposure` arrays. With combined scale `s=exposure*exp(offset)` (omitted
+factors equal one), the response becomes `y/s`. Weights are multiplied by
+`s` for Poisson, by one for Gamma, and by `s**(2-tweedie_power)` for Tweedie,
+using the corresponding deviance scaling identity. Predictions multiply the
+rate by the supplied new-observation scale. These are loss transformations,
+not a promise of identical adaptive fits under changes to the dataset.
 
 All generalized paths support numeric and typed DataFrames. Their weighting
 contract remains that of the historical generalized/finite-state backbone and is
@@ -148,14 +154,7 @@ The default remains `independent`. The historical `shared` path retains its
 existing `sample_weight` contract. Native and pickle-free shared multi-output
 regression export remain future work.
 
-### Gamma and Tweedie
-
-`CERMGeneralizedRegressor(loss="gamma")` supports strictly positive targets.
-`loss="tweedie"` supports non-negative targets for
-`1 < tweedie_power < 2`. Both use a log link and exact fixed
-`offset`/`exposure` transformations.
-
-### Weighted classification
+## Weighted classification
 
 `sample_weight` is supported for binary classification, OVR multiclass, and
 independent multilabel classification. Weighted shared-output public APIs remain

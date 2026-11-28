@@ -21,6 +21,7 @@ prediction = model.predict(X_test)
 - [Task support](tasks.md): classification, regression, multiclass, multilabel, and generalized objectives.
 - [Advanced usage](advanced_usage.md): optimization, compilation, export, and advanced controls.
 - [Architecture](architecture.md): semantic learning, prediction optimization, and backend lowering.
+- [Private interpolation notes](interpolation.md): internal research algorithms, not a public API.
 - [Limitations](limitations.md): unsupported data and deployment boundaries.
 - [API stability](api_stability.md): public/private and experimental API expectations.
 - [Benchmark policy](benchmarking.md): how external performance claims are managed.

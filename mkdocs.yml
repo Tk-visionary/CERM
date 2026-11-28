@@ -16,6 +16,7 @@ nav:
   - Task support: tasks.md
   - Advanced usage: advanced_usage.md
   - Architecture: architecture.md
+  - Private interpolation notes: interpolation.md
   - Limitations: limitations.md
   - API stability: api_stability.md
   - Compatibility: compatibility.md

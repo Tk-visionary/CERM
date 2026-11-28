@@ -1,6 +1,17 @@
 # Model, search, and resource parameters
 
-CERM exposes four distinct parameter layers. Keeping these layers separate makes GridSearchCV/Optuna studies reproducible and prevents execution settings from being mistaken for model hyperparameters.
+CERM exposes four distinct parameter layers. Keeping these layers separate
+makes GridSearchCV/Optuna studies reproducible and prevents execution settings
+from being mistaken for model hyperparameters.
+
+The tables below primarily describe the classifier and historical finite-state
+Ridge family, subject to estimator-specific signatures. The default fused
+`CERMRegressor` is different: its recommended model parameters are `n_bins`,
+`max_bins`, `max_features`, `max_interaction_features`, and `max_pairs`. Its
+search and resource parameter views are empty. It does not accept Ridge-only
+`reg_lambda`, `max_interactions`, presets or row/column sampling controls.
+See [fused regression](fused_regression.md) and the
+[parameter inventory](parameter_inventory.md) before constructing a grid.
 
 ## 1. Preferred HPO surface
 
@@ -71,7 +82,10 @@ The human-language aliases remain supported for interactive use and backwards co
 | `l2_regularization` | `reg_lambda` |
 | `memory_limit_mb` | `max_memory_mb` |
 
-They are exact aliases and conflicting specifications still raise an error. Use `get_convenience_params(model)` to inspect them. They are no longer the recommended HPO vocabulary.
+Conflicting non-default direct values are rejected; a direct value equal to
+its historical default is treated as unspecified. Use
+`get_convenience_params(model)` to inspect these aliases. They are no longer
+the recommended HPO vocabulary. See [validation errors](errors.md).
 
 ## 4. Resource controls
 

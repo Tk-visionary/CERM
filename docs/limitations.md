@@ -2,13 +2,13 @@
 
 ## Statistical scope
 
-- Binary classification is the mature reference path.
+- Binary classification is the most extensively tested reference path; the package remains alpha.
 - Multiclass defaults to independent one-vs-rest heads. Experimental shared mode supports OVR, joint multinomial, and conservative blended heads. A 38-task external fixed-holdout suite found no guarded `auto` loss versus shared OVR, but this is not a universal safety guarantee and `auto` still exceeded its median fit-cost promotion gate.
 - Multilabel supports independent or shared-representation binary heads, but both assume conditionally independent labels and do not model label correlations.
-- Multi-output regression supports a safe independent mode and an experimental PC1-guided shared representation. Shared mode can miss output-specific structure and remains opt-in.
+- Multi-output regression defaults to independent heads. The experimental PC1-guided shared and spectral shared-subspace representations may miss output-specific structure and remain opt-in.
 - Ordinary regression uses fused residual V2 with a finite-state Ridge mean baseline; the historical Ridge-only estimator is available as CERMRidgeRegressor. Huber, single/multi-quantile, Poisson, Gamma, and Tweedie heads are experimental; generalized-head native and pickle-free export are not yet implemented.
 - Regression, generalized regression, and supported classification paths accept sample_weight. Shared classification, weighted calibration, target-aware typed binary preprocessing, and other combinations retain the explicit restrictions described below. Fixed-structure frequency weights and complete adaptive-fit replication have different contracts.
-- No ranking or survival heads yet.
+- No learning-to-rank or censored time-to-event survival estimator is provided. Fused regression's residual survival values are a different contract; the mean-only branch has no fitted residual distribution.
 - Cross-fitted intercept/affine calibration is available but remains optional.
   It increases fit time and has only a four-task repeated-CV pilot so far.
 - Cross-fitted block selection is experimental and not the default.
@@ -35,16 +35,19 @@
   category objects fall back to trusted-joblib v1 packages.
 - Binary semantic export v2 and task bundle export v1/v2 verify artifacts but
   do not yet reconstruct a complete portable binary estimator.
-- Regression export v3 can be reconstructed for inference with
-  `PortableRegressionProgram` from JSON/NPZ alone.
+- Historical Ridge regression export v3 can be reconstructed for inference with
+  `PortableRegressionProgram` from JSON/NPZ alone. Fused regression has its own
+  `PortableFusedRegressionProgram` format and native mean predictor, without
+  compiled-package save/load.
 - Autotuning results are not persisted by model hash and CPU target.
 - Most learning internals remain in `_internal`; they need gradual promotion to
   first-class package modules.
 
 - The exact binary solver fast path uses sklearn's private vendored LIBLINEAR
   ABI and falls back to the public estimator when the ABI is unavailable.
-- C values share a design plan but not solver iterates; true warm-start paths
-  are not implemented yet.
+- The binary LIBLINEAR C path shares a design plan but not solver iterates.
+  This restriction does not describe the opt-in fused residual warm starts
+  or research-only interpolation ridge paths.
 
 ## Training cache scope
 
@@ -57,12 +60,15 @@
 
 ## Search limitations
 
-`CERMSearchCV` cache prefiltering currently applies only when the effective
-`ranking_kind` is `newton`, `residual_newton`, or `newton_prefilter_mi`, and
-when candidate variation is confined to `ranking_l2` and
-`max_interaction_features`. Other grids fall back to exhaustive CV. The proxy is a
-candidate filter, not a final score, and broad task-level evidence is still
-required before treating it as universally safe.
+`CERMSearchCV` accepts only `CERMClassifier`. It groups candidates by all
+non-cache parameters and applies its cache prefilter only to eligible groups:
+effective ranking must be `newton`, `residual_newton`, or
+`newton_prefilter_mi`, and sufficient candidates must vary in the configured
+cache-compatible dimensions (`ranking_l2`, `pair_feature_limit`, or
+`max_interaction_features`). Other groups are retained. The proxy can exclude
+the exhaustive CV winner; it is not a safe-screening certificate. Retained
+candidates receive full CV scores. Set `cache_prefilter=False` to disable
+proxy pruning, subject to the full-fit budget.
 
 The experimental `ranking_kind="diversified"` pair bank combines a bounded
 mutual-information pool with a cross-fitted residual-Newton pool. It is
@@ -82,7 +88,7 @@ general default because validation exposed material task-level risk tails.
 - `FitResourcePlan` is a conservative structural estimate. It is not a measured
   peak-RSS trace and may over- or under-estimate allocator, BLAS, compiler, or
   multiprocessing overhead on a particular machine.
-- Default resource limits reject predicted expensive work before fit. They do
+- The classifier's default resource limits reject predicted expensive work before fit. They do
   not silently reduce `max_interaction_features`, block budgets, folds, or candidates.
   Callers may explicitly change the limits or policy.
 - Pair and directed block exploration remains superlinear in the effective
@@ -101,33 +107,49 @@ general default because validation exposed material task-level risk tails.
 
 `max_bins < 16`, `subsample < 1`, and `colsample < 1` are explicit model or
 selection-space reductions. They are not certified safe-screening passes and
-can change the selected model. Version 0.6.0 therefore keeps full-data settings
-as defaults and records active reductions in diagnostics. The current
+can change the selected model. The classifier and historical Ridge family keep full-data settings
+as defaults and record active reductions in diagnostics. The current
 `max_bins` values are restricted to 4, 8, and 16.
 
 Parallelism is available for cross-fit, KNN, search jobs, and shared output-head fits, but nested outer
 and inner parallelism can oversubscribe CPU threads.
 
 
-## 0.12.0a4 weighting boundary
+## Weighting boundary
 
-Classification weights are used by feature and pair statistics, validation
-risk, conditional-block gains, and final logistic heads. Numeric quantile state
-boundaries remain based on the unweighted feature distribution, so integer
-weights are not promised to equal literal row replication. Shared multiclass,
-shared multilabel, cross-fitted selection with weights, calibration with
-weights, and target-aware ordered/newton categorical preprocessing with weights
-are explicit errors in this release.
+Binary, OVR multiclass and independent multilabel classifiers accept sample
+weights subject to the binary restrictions. Weights participate in feature and
+pair statistics, validation risk, conditional-block gains and final heads on
+the supported paths. The shared nested finite-state engine has integer
+frequency semantics and weighted real-mass primitives; this is not a guarantee
+of row-replication equivalence for an entire adaptive estimator. In particular,
+zero-weight rows, typed adapters, splits and regularization must be handled
+according to their own contracts. Shared multiclass/multilabel, weighted
+cross-fitted selection, weighted calibration, and target-aware typed binary
+preprocessing with weights are explicitly unsupported. See
+[task support](tasks.md) and [fused regression](fused_regression.md) for
+estimator-specific details. Experimental multi-output shared-subspace
+regression is unweighted.
 
-Gamma and compound Poisson-Gamma Tweedie are development features. Their
-portable/native exporters are not yet implemented.
+## Generalized representation and experimental training
 
+For generalized regression, `representation_mode="auto"` retains the
+finite-state validation search; `"linear"` restricts the model to a linear
+projection, without the main/pair candidate validation. It is not an
+unconditional exact acceleration. Generalized heads support joblib
+persistence but not portable/native deployment.
 
-## 0.12.0a5 representation-speed boundary
+The fused residual family's optional monotone survival projection, adaptive
+state resolution, and efficient/native training are distinct from exact
+prediction-program optimization. Certified pair screening has a restricted
+unweighted ordinal-label contract; it falls back to exhaustive ranking in
+unsupported cases. It does not remove every pair histogram or the dense input
+adapter. See [fused regression](fused_regression.md).
 
-The default ``representation_mode="auto"`` is bitwise-compatible with 0.12.0a4
-and retains the full validation search. ``representation_mode="linear"`` is an
-explicit model restriction: it skips finite-state main/pair candidate validation
-and directly fits the selected linear projection. It is exactly equal to auto
-only when auto would select ``max_main_level=0, n_pairs=0``. Nonlinear and
-interaction-dominated tasks can require the auto path.
+The interpolated-state estimator and adaptive ordinary/interpolated gate are
+private research implementations, not public estimators. They do not supply
+a public sparse, streaming, GPU, or out-of-core input API. Their certified
+selection concerns an exact represented finite grid, not external predictive
+risk, upstream spline accuracy, or universal machine arithmetic. Large
+matrix-free refinement and additional validation can cost more time than
+explicit sparse training. See [interpolation implementation notes](interpolation.md).

@@ -30,17 +30,27 @@ configured as categorical and embedding.
 ## Semantic versus historical parameters
 
 CERM keeps historical constructor names for scikit-learn cloning and
-reproducibility. New code should prefer semantic names such as `state_detail`
-and `feature_budget`. If both naming styles are supplied and disagree,
-`CERMAliasConflictError` is raised rather than silently choosing one.
-
-For example, do not combine:
+reproducibility. For predictive HPO, prefer direct parameters as described in
+[Parameters](parameters.md). Convenience aliases such as `state_detail` and
+`feature_budget` remain available. Conflicting non-default direct values are
+rejected when validating the configuration, rather than silently mixing them.
+For example, `state_detail="coarse"` requests four bins, while an explicit
+non-default `max_bins=8` requests eight:
 
 ```python
-CERMClassifier(state_detail="coarse", max_bins=16)
+from cerm import CERMClassifier, get_tunable_params
+
+conflicting = CERMClassifier(state_detail="coarse", max_bins=8)
+get_tunable_params(conflicting)  # raises CERMParameterError
 ```
 
-Use one naming style instead.
+The historical default `max_bins=16` is treated as an unspecified direct
+value by alias resolution, so combining it with `state_detail="coarse"`
+resolves to four bins, not an error. Estimator fit may raise a plain
+`ValueError` for a deferred conflict; the public parameter helpers raise
+`CERMParameterError`. Catch `ValueError` when supporting both paths. The
+low-level alias resolver defines `CERMAliasConflictError` as a subtype of
+`CERMParameterError`. Prefer one naming style.
 
 ## Resource budgets
 

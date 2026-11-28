@@ -4,8 +4,10 @@ CERM separates four concerns.
 
 1. **Typed adaptation** converts numerical, missing, nominal, and embedding
    inputs into continuous columns and finite states.
-2. **Semantic learning** fits a hierarchical quotient model with main, pair,
-   and conditional block operators.
+2. **Semantic learning** fits task-specific programs. Binary classification
+   uses a hierarchical quotient model with main, pair and conditional block
+   operators; default regression uses a finite-state mean and a gated
+   residual-distribution correction.
 3. **Program optimization** applies exact table composition, factorization,
    CSE, dead-term removal, and dense/mapped/sparse representation selection.
 4. **Backend lowering** produces optimized NumPy evaluation or specialized
@@ -15,7 +17,8 @@ CERM separates four concerns.
 semantic program is retained as `program_`, so compiler choices do not overwrite
 or redefine the learned statistical model.
 
-Approximate dtypes are separate deployment decisions:
+For the supported classifier compilation paths, approximate dtypes are
+separate deployment decisions:
 
 - float64: exact reference lowering;
 - float32: calibrated approximate lowering;
@@ -50,7 +53,7 @@ operating-system and machine-architecture metadata.
 
 ## Scaling parameter lowering
 
-The public scaling controls are lowered before semantic training:
+The classifier's public scaling controls are lowered before semantic training:
 
 ```text
 raw/adapted features
@@ -62,7 +65,7 @@ raw/adapted features
     -> semantic/optimized/native programs with the same feature view
 ```
 
-`n_jobs` affects only independent fold or neighbor work. It does not alter the
+In the classifier's binary scaling path, `n_jobs` controls independent fold or neighbor work. It does not alter the
 order of histogram accumulation inside one model, preserving deterministic
 serial/parallel results in tested paths.
 
@@ -110,3 +113,17 @@ weighted PC1 of standardized outputs selects the finite-state representation,
 then one multi-target Ridge head is fitted. Independent output-specific CERM
 models remain the default because a single PC1 representation is not universally
 sufficient.
+
+## Fused residual regression and private interpolation
+
+The default regressor's typed input adapter, mean baseline, threshold head,
+promotion gate and exported prediction program are separate components.
+Optional training backends change candidate execution, not the public
+prediction dtype contract; they need not select a bitwise-identical fitted
+model. See [fused regression](fused_regression.md).
+
+The private interpolation prototype uses local spline supports and
+tensor-product Ridge tables, not the fused residual semantic IR. Its dense
+and matrix-free solvers, certificates and SIMD code are implementation
+experiments, not additional public estimator modes. See
+[interpolation implementation notes](interpolation.md).
