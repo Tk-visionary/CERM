@@ -2,6 +2,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cmath>
+#include <cfenv>
+#include <cfloat>
+#include <limits>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -1760,10 +1763,12 @@ extern "C" CERM_EXPORT int cerm_interpolated_kernel_f64(
 
 // Matrix-free table operator. Layout matches feature-major main tables,
 // lexicographic pair tables, then lexicographic triple tables.
-extern "C" CERM_EXPORT int cerm_interpolated_table_mv_f64(
+template<bool WithAbs>
+static int interpolated_table_mv_impl(
     const int32_t* indices, const double* values, int n, int d, int slots,
     const int32_t* cards, const int32_t* blocks, const int32_t* offsets,
-    int nb, int p, int transpose, const double* input, double* output) {
+    int nb, int p, int transpose, const double* input, double* output,
+    double* absolute) {
     if (!indices || !values || !cards || !blocks || !offsets || !input || !output ||
         n<0 || d<1 || slots<1 || nb<1 || p<1 || offsets[0]!=0 || offsets[nb]!=p) return -1;
     for(int f=0;f<d;++f) if(cards[f]<1) return -2;
@@ -1774,6 +1779,7 @@ extern "C" CERM_EXPORT int cerm_interpolated_table_mv_f64(
         if(int64_t(offsets[b+1])-offsets[b]!=width) return -2;
     }
     std::fill(output,output+(transpose?p:n),0.);
+    if constexpr (WithAbs) std::fill(absolute,absolute+(transpose?p:n),0.);
     const size_t stride=size_t(d)*slots;
     for(int i=0;i<n;++i) {
         const size_t row=size_t(i)*stride;
@@ -1786,7 +1792,13 @@ extern "C" CERM_EXPORT int cerm_interpolated_table_mv_f64(
                 double va=values[fa+a];
                 if(g<0) {
                     int k=offsets[b]+ia;
-                    if(transpose) output[k]+=va*input[i]; else output[i]+=va*input[k];
+                    if(transpose) {
+                        output[k]+=va*input[i];
+                        if constexpr (WithAbs) absolute[k]+=va*std::abs(input[i]);
+                    } else {
+                        output[i]+=va*input[k];
+                        if constexpr (WithAbs) absolute[i]+=va*std::abs(input[k]);
+                    }
                     continue;
                 }
                 const size_t gb=row+size_t(g)*slots;
@@ -1797,7 +1809,13 @@ extern "C" CERM_EXPORT int cerm_interpolated_table_mv_f64(
                     double vab=va*values[gb+c];
                     if(h<0) {
                         int k=offsets[b]+ab;
-                        if(transpose) output[k]+=vab*input[i]; else output[i]+=vab*input[k];
+                        if(transpose) {
+                            output[k]+=vab*input[i];
+                            if constexpr (WithAbs) absolute[k]+=vab*std::abs(input[i]);
+                        } else {
+                            output[i]+=vab*input[k];
+                            if constexpr (WithAbs) absolute[i]+=vab*std::abs(input[k]);
+                        }
                         continue;
                     }
                     const size_t hc=row+size_t(h)*slots;
@@ -1806,13 +1824,37 @@ extern "C" CERM_EXPORT int cerm_interpolated_table_mv_f64(
                         if(ic>=cards[h]) return -3;
                         int k=offsets[b]+ab*cards[h]+ic;
                         double v=.5*vab*values[hc+z];
-                        if(transpose) output[k]+=v*input[i]; else output[i]+=v*input[k];
+                        if(transpose) {
+                            output[k]+=v*input[i];
+                            if constexpr (WithAbs) absolute[k]+=v*std::abs(input[i]);
+                        } else {
+                            output[i]+=v*input[k];
+                            if constexpr (WithAbs) absolute[i]+=v*std::abs(input[k]);
+                        }
                     }
                 }
             }
         }
     }
     return 0;
+}
+
+extern "C" CERM_EXPORT int cerm_interpolated_table_mv_f64(
+    const int32_t* indices, const double* values, int n, int d, int slots,
+    const int32_t* cards, const int32_t* blocks, const int32_t* offsets,
+    int nb, int p, int transpose, const double* input, double* output) {
+    return interpolated_table_mv_impl<false>(indices,values,n,d,slots,cards,blocks,
+                                             offsets,nb,p,transpose,input,output,nullptr);
+}
+
+extern "C" CERM_EXPORT int cerm_interpolated_table_mv_abs_f64(
+    const int32_t* indices, const double* values, int n, int d, int slots,
+    const int32_t* cards, const int32_t* blocks, const int32_t* offsets,
+    int nb, int p, int transpose, const double* input, double* output,
+    double* absolute) {
+    if(!absolute) return -1;
+    return interpolated_table_mv_impl<true>(indices,values,n,d,slots,cards,blocks,
+                                            offsets,nb,p,transpose,input,output,absolute);
 }
 
 // Fused A^T A product: expand only one row's local support, compute its
@@ -1881,4 +1923,30 @@ extern "C" CERM_EXPORT int cerm_interpolated_table_normal_f64(
         for(size_t k=0;k<active;++k) output[coordinate[k]]+=weight[k]*prediction;
     }
     return 0;
+}
+
+
+// Runtime/translation-unit prerequisites for the verified local-table dot
+// error bound. Unknown arithmetic environments fail open.
+extern "C" CERM_EXPORT int cerm_interpolated_binary64_ok() {
+#if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ != 0) || FLT_EVAL_METHOD != 0
+    return 0;
+#else
+    if (!std::numeric_limits<double>::is_iec559 ||
+        std::numeric_limits<double>::radix != 2 ||
+        std::numeric_limits<double>::digits != 53 ||
+        sizeof(double) != 8 || std::fegetround() != FE_TONEAREST) return 0;
+    volatile double tiny=std::numeric_limits<double>::min();
+    volatile double half=.5;
+    volatile double sub=tiny*half;
+    volatile double two=2.;
+    volatile double back=sub*two;
+    volatile double one=1.;
+    volatile double tie=0x1p-53;
+    volatile double three_ties=3.*tie;
+    volatile double rounded_tie=one+tie;
+    volatile double rounded_three=one+three_ties;
+    return (sub>0. && sub<tiny && back==tiny &&
+            rounded_tie==1. && rounded_three==0x1.0000000000002p0)?1:0;
+#endif
 }

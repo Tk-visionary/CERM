@@ -307,6 +307,23 @@ class NativeTrainingCore:
             ]
             self._interpolated_table_normal.restype = ctypes.c_int
 
+        self._interpolated_table_mv_abs = getattr(self._library, "cerm_interpolated_table_mv_abs_f64", None)
+        if self._interpolated_table_mv_abs is not None:
+            self._interpolated_table_mv_abs.argtypes = [
+                int32_p, double_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                int32_p, int32_p, int32_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                double_p, double_p, double_p,
+            ]
+            self._interpolated_table_mv_abs.restype = ctypes.c_int
+
+        self._interpolated_binary64_ok = getattr(self._library, "cerm_interpolated_binary64_ok", None)
+        if self._interpolated_binary64_ok is not None:
+            self._interpolated_binary64_ok.argtypes = []
+            self._interpolated_binary64_ok.restype = ctypes.c_int
+
+    def interpolated_binary64_ok(self):
+        return self._interpolated_binary64_ok is not None and bool(self._interpolated_binary64_ok())
+
     @staticmethod
     def _ptr(array: np.ndarray, ctype):
         return array.ctypes.data_as(ctypes.POINTER(ctype))
@@ -1007,6 +1024,27 @@ class NativeTrainingCore:
         )
         self._check_status(status,"interpolated_table_mv")
         return result
+
+    def interpolated_table_mv_abs(self, packed, blocks, offsets, vector, transpose=False):
+        if self._interpolated_table_mv_abs is None:
+            return (self.interpolated_table_mv(packed,blocks,offsets,vector,transpose),
+                    self.interpolated_table_mv(packed,blocks,offsets,np.abs(vector),transpose))
+        n,d,slots = packed.indices.shape
+        p = int(offsets[-1])
+        vector = np.ascontiguousarray(vector,dtype=np.float64)
+        if vector.shape!=((n,) if transpose else (p,)):
+            raise ValueError("interpolated verified dot vector shape mismatch")
+        result = np.empty(p if transpose else n,dtype=np.float64)
+        absolute = np.empty_like(result)
+        ip,dp = ctypes.c_int32,ctypes.c_double
+        status = self._interpolated_table_mv_abs(
+            self._ptr(packed.indices,ip),self._ptr(packed.values,dp),n,d,slots,
+            self._ptr(packed.cards,ip),self._ptr(blocks,ip),self._ptr(offsets,ip),
+            len(blocks),p,int(transpose),self._ptr(vector,dp),
+            self._ptr(result,dp),self._ptr(absolute,dp),
+        )
+        self._check_status(status,"interpolated_table_mv_abs")
+        return result,absolute
 
     def interpolated_table_normal(self, packed, blocks, offsets, vector):
         if self._interpolated_table_normal is None:

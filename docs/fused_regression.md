@@ -255,7 +255,13 @@ accordance with the benchmark policy.
 ### Experimental shifted and matrix-free solvers
 
 The internal interpolated estimator accepts `solver="direct"` (default),
-`"krylov"`, and `"inverse_krylov"`. A shared Lanczos basis covers all
+`"cholesky"`, `"krylov"`, `"inverse_krylov"`, and `"certified"`.
+The Cholesky option evaluates the complete grid and uses repeated dense
+Cholesky factorizations rather than a shared Householder reduction when a
+bounded dense solve is available. It retains the residual checks and
+spectral fallback. It can be faster with optimized BLAS; no universal
+speed advantage is assumed. The default and historical sparse path remain
+unchanged. A shared Lanczos basis covers all
 positive diagonal shifts. For the inverse variant, one Cholesky factorization
 of G+sI is reused for the operator B=(G+sI)^(-1); the shifted systems become
 (I+(alpha-s)B)x=Bb. The shift is the geometric mean of the smallest and
@@ -276,10 +282,11 @@ strictly separated score intervals allow pruning. Ambiguous candidates,
 breakdown, and nonfinite bounds fall back to the direct solver. Primal
 incumbents use a corresponding alpha-strong-convexity residual bound.
 
-These are mathematical real-arithmetic certificates with conservative
-floating-point allowances in the implementation, not a fully verified
-directed-rounding certificate of spline evaluation, BLAS, or every hardware
-architecture. The default full grid remains the reference.
+The legacy Krylov modes use mathematical real-arithmetic bounds with
+heuristic floating-point allowances. They are not machine-arithmetic
+certificates. The separate verified mode below supplies outward binary64
+enclosures, rather than relying on those allowances. The default full grid
+remains the reference.
 
 `kernel_backend="native"` optionally uses a C++ packed local-spline kernel
 with symmetric train Gram evaluation and bounded row-parallel scheduling.
@@ -299,6 +306,60 @@ and unacceptable solutions fail explicitly. The selected large model is
 refit and predicted through implicit table operations. The historical
 explicit sparse LSQR option remains available and may be considerably faster
 when the tensor matrix fits memory.
+
+### Outward binary64 screening
+
+`solver="certified"` treats the packed binary64 univariate spline weights,
+targets and penalties as exact dyadic real numbers and defines the tensor
+table entries by their exact products. It independently checks the residual
+and validation predictions using the known native local-table loop; a
+floating-point Gram, Cholesky factorization or Krylov iterate is only a
+proposal and is never itself trusted as a certificate.
+
+The optional native ABI verifies the IEEE-754 binary64 environment, round-to-
+nearest/ties-to-even, gradual underflow, and absence of detected fast-math or
+extended-evaluation settings. The local-table loop fuses signed and absolute
+dot products. Its forward term count is bounded by the sum of per-block
+support capacities and its adjoint count by the number of rows. For a dot
+of at most m terms, each contribution uses at most four multiplications
+(including the triple-table factor of one half) and at most m additions.
+Nonzero basis weights are checked to lie in [2^-200, 2], nonzero dot operands
+in [2^-200, 2^120] in absolute value, and term counts at most 2^24.
+Tiny vector intervals are widened outward, never rounded inward. Within
+these budgets, a nonzero triple term has magnitude at least 2^-801 before
+rounding; rounded terms and a possible contracted FMA product lie on a
+dyadic lattice no finer than 2^-908. Thus cancellation cannot create a
+nonzero subnormal, and the sum cannot overflow.
+
+Writing u=2^-53 and k=m+8, the standard dot-product rounding inequality
+gives gamma_k <= 2 k u. An absolute dot computed by the same loop gives a
+lower estimate of the exact absolute sum up to the same relative error.
+Consequently 8 k u times the computed absolute dot is a conservative
+absolute radius for the signed result. All enclosing additions,
+subtractions, products, divisions and pairwise reductions are rounded
+outward with adjacent representable numbers; square-root endpoints are
+checked by exact rational squaring. The interval residual is propagated
+through the singular-value bound above, or the alpha-strong-convexity
+primal bound. RMS row norms are enclosed using nonnegative elementary
+symmetric products and the triangle/Jensen inequalities.
+
+A candidate is excluded only if its lower endpoint is strictly above a
+valid incumbent upper endpoint. Unavailable bounds become [0, infinity],
+so they cannot authorize pruning; unsupported native environments and
+out-of-budget weights fall back to full evaluation. A contradictory pair
+of enclosures fails explicitly. Surviving dual candidates receive direct
+solves. The diagnostic `winner_certified` is true only when the chosen
+candidate's upper endpoint is strictly below every other grid candidate's
+lower endpoint. Otherwise the surviving scores select the numerical
+winner, without claiming strict exact separation.
+
+The certificate is conditional on the checked native environment and
+ordinary IEEE binary64 arithmetic in NumPy. It covers the exact represented
+table problem, not the accuracy of knot fitting or upstream spline
+evaluation, the final refit, floating-point prediction equivalence in all
+environments, or a machine-checked proof of the compiler. Large sparse
+candidates currently receive no finite certificate. The existing direct
+and heuristic Krylov paths remain available.
 
 ### Research-only adaptive gate
 

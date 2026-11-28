@@ -15,6 +15,7 @@ from sklearn.preprocessing import SplineTransformer
 from .cerm_interpolated_krylov import (
     shared_shifted_krylov, shared_inverse_shifted_path, dual_rmse_interval, validation_row_rms,
 )
+from .cerm_interpolated_certificate import CertificateUnavailable, CertifiedRidgeBounds
 from .cerm_interpolated_operator import (
     TensorTableOperator, native_kernel_orders, matrix_free_ridge_path,
 )
@@ -83,7 +84,7 @@ def _tridiagonal_path(gram, rhs, alphas):
     return results
 
 
-def _positive_definite_path(gram, rhs, alphas):
+def _positive_definite_path(gram, rhs, alphas, *, cholesky_only=False):
     """Solve a ridge path without a full eigendecomposition when possible.
 
     The shifted tridiagonal or Cholesky solve is checked against the
@@ -98,7 +99,7 @@ def _positive_definite_path(gram, rhs, alphas):
         raise ValueError("ridge alpha must be finite and positive")
     # For longer paths, a single symmetric reduction is cheaper than repeated
     # dense factorizations on this backend. Fall back if its residual fails.
-    if n >= 384 and len(alphas) >= 3:
+    if not cholesky_only and n >= 384 and len(alphas) >= 3:
         try:
             results = _tridiagonal_path(gram, rhs, alphas)
         except linalg.LinAlgError:
@@ -138,7 +139,7 @@ def _center_cross_kernel(K, train_means):
     return K - K.mean(axis=1, keepdims=True) - train_means[None, :] + train_means.mean()
 
 
-def _ridge_path(A, y, alphas):
+def _ridge_path(A, y, alphas, *, cholesky_only=False):
     """Exact centered ridge in the smaller bounded dense coordinate space."""
     n, p = A.shape
     ymean = float(np.mean(y))
@@ -147,11 +148,11 @@ def _ridge_path(A, y, alphas):
         mean = np.asarray(A.mean(axis=0)).ravel()
         gram = (A.T @ A).toarray() - n * np.outer(mean, mean)
         rhs = np.asarray(A.T @ yc).ravel()
-        for coef in _positive_definite_path(gram, rhs, alphas):
+        for coef in _positive_definite_path(gram, rhs, alphas, cholesky_only=cholesky_only):
             yield coef, ymean - float(mean @ coef)
     elif n <= _DENSE_SYSTEM_LIMIT:
         K, means = _center_train_kernel((A @ A.T).toarray())
-        for dual in _positive_definite_path(K, yc, alphas):
+        for dual in _positive_definite_path(K, yc, alphas, cholesky_only=cholesky_only):
             dual -= dual.mean()
             coef = np.asarray(A.T @ dual).ravel()
             yield coef, ymean - float(means @ dual)
@@ -211,11 +212,11 @@ def _design_orders(parts, max_order):
         yield sparse.hstack(blocks, format="csr")
 
 
-def _kernel_ridge_predictions(K, cross, y, alphas):
+def _kernel_ridge_predictions(K, cross, y, alphas, *, cholesky_only=False):
     centered, means = _center_train_kernel(K)
     centered_cross = _center_cross_kernel(cross, means)
     ymean = float(np.mean(y))
-    for dual in _positive_definite_path(centered, y - ymean, alphas):
+    for dual in _positive_definite_path(centered, y - ymean, alphas, cholesky_only=cholesky_only):
         # Enforce the intercept constraint explicitly.
         dual -= dual.mean()
         yield ymean + centered_cross @ dual
@@ -296,6 +297,78 @@ def _screened_kernel_scores(K,cross,valid_diag,y,y_valid,alphas,incumbent,stats,
 
 
 
+def _make_certificate(left,right,order,y,y_valid,stats):
+    try:
+        return CertifiedRidgeBounds(left,right,order,y,y_valid)
+    except (CertificateUnavailable,FloatingPointError):
+        stats["certificate_unavailable"] += 1
+        return None
+
+
+def _certified_interval(cert,kind,vector,alpha,stats):
+    if cert is None:
+        return 0.,np.inf
+    try:
+        bounds = getattr(cert,kind)(vector,alpha)
+    except (CertificateUnavailable,FloatingPointError):
+        stats["certificate_unavailable"] += 1
+        return 0.,np.inf
+    stats["certified_intervals"] += 1
+    return bounds
+
+
+def _verified_kernel_scores(K,cross,y,y_valid,alphas,incumbent,stats,
+                            max_steps,cert,bounds):
+    """Only outward certified intervals authorize pruning.
+
+    The numerical solver, Gram construction and BLAS are not part of the
+    certificate: exact represented table residuals are independently enclosed.
+    """
+    centered,means = _center_train_kernel(K)
+    centered_cross = _center_cross_kernel(cross,means)
+    ymean = float(y.mean())
+    rhs = y-ymean
+    if cert is not None:
+        try:
+            approx,residuals,steps = shared_inverse_shifted_path(
+                centered,rhs,alphas,max_steps=max_steps)
+            stats["krylov_iterations"] += steps
+            stats["shared_paths"] += 1
+            stats["max_krylov_residual"] = max(stats["max_krylov_residual"],
+                                              float(np.max(residuals)))
+            for alpha,solution in zip(alphas,approx):
+                bounds[alpha] = _certified_interval(
+                    cert,"dual",solution-solution.mean(),alpha,stats)
+        except (linalg.LinAlgError,ValueError,FloatingPointError):
+            stats["krylov_fallbacks"] += 1
+    for alpha in alphas:
+        bounds.setdefault(alpha,(0.,np.inf))
+    best_upper = min([incumbent]+[entry[1] for entry in bounds.values()])
+    survivors = [alpha for alpha in alphas if not bounds[alpha][0]>best_upper]
+    stats["intervals"] += len(alphas)
+    stats["screened"] += len(alphas)-len(survivors)
+    stats["certified_pruned"] += len(alphas)-len(survivors)
+    # Direct solves determine the survivor scores, just as in full search.
+    # The certificate itself is independent of the direct solver.
+    for alpha,solution in zip(survivors,_positive_definite_path(centered,rhs,survivors)):
+        solution -= solution.mean()
+        prediction = ymean+centered_cross@solution
+        score = float(np.sqrt(np.mean((prediction-y_valid)**2)))
+        if not np.isfinite(score):
+            raise linalg.LinAlgError("nonfinite direct validation score")
+        interval = _certified_interval(cert,"dual",solution,alpha,stats)
+        # Both enclosures refer to the same exact objective. Retain the
+        # tighter intersection when they agree. A contradiction is an
+        # implementation/environment failure, never grounds for pruning.
+        previous = bounds[alpha]
+        intersection = max(previous[0],interval[0]),min(previous[1],interval[1])
+        if intersection[0]>intersection[1]:
+            raise CertificateUnavailable("inconsistent score enclosures")
+        bounds[alpha] = intersection
+        stats["direct_solves"] += 1
+        yield alpha,score,intersection[1]
+
+
 class InterpolatedStateDesign:
     def __init__(self, knots, degree, order):
         self.knots, self.degree, self.order = knots, degree, order
@@ -368,8 +441,8 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
             raise ValueError("interpolated state pilot is limited to 12 features")
         if self.max_order not in (1, 2, 3):
             raise ValueError("max_order must be 1, 2, or 3")
-        if self.solver not in ("direct","krylov","inverse_krylov"):
-            raise ValueError("solver must be direct, krylov or inverse_krylov")
+        if self.solver not in ("direct","cholesky","krylov","inverse_krylov","certified"):
+            raise ValueError("unknown interpolated solver")
         if self.kernel_backend not in ("numpy","native"):
             raise ValueError("kernel_backend must be numpy or native")
         if self.large_solver not in ("lsqr","matrix_free"):
@@ -392,7 +465,12 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
         self.screening_diagnostics_ = {
             "screened":0,"intervals":0,"shared_paths":0,"krylov_iterations":0,
             "direct_solves":0,"krylov_fallbacks":0,"max_krylov_residual":0.,
+            "certified_intervals":0,"certificate_unavailable":0,"certified_pruned":0,
+            "winner_certified":False,
         }
+        self.certificate_bounds_ = {}
+        cholesky_only = self.solver=="cholesky"
+        certified = self.solver=="certified"
         self.matrix_free_diagnostics_ = []
         self.kernel_backend_counts_ = {"native":0,"numpy":0}
         incumbent_upper = np.inf
@@ -421,11 +499,19 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                     continue
                 key = "primal" if A.shape[1] <= min(n, _DENSE_SYSTEM_LIMIT) else "sparse"
                 self.selection_solver_counts_[key] += 1
-                for alpha, (coef, intercept) in zip(_ALPHAS, _ridge_path(A, y_train, _ALPHAS)):
+                cert = (_make_certificate(left,right,order,y_train,y_valid,self.screening_diagnostics_)
+                        if certified and key=="primal" else None)
+                for alpha, (coef, intercept) in zip(
+                    _ALPHAS, _ridge_path(A,y_train,_ALPHAS,cholesky_only=cholesky_only)
+                ):
                     rmse = float(np.sqrt(np.mean((B @ coef + intercept - y_valid)**2)))
                     rows.append((rmse, A.shape[1], knots, degree, order, alpha))
-                    if self.solver != "direct" and key == "primal":
-                        incumbent_upper = min(incumbent_upper, _primal_rmse_upper(
+                    if certified:
+                        bound = _certified_interval(cert,"primal",coef,alpha,self.screening_diagnostics_)
+                        self.certificate_bounds_[knots,degree,order,alpha] = bound
+                        incumbent_upper = min(incumbent_upper,bound[1])
+                    elif self.solver in ("krylov","inverse_krylov") and key=="primal":
+                        incumbent_upper = min(incumbent_upper,_primal_rmse_upper(
                             A,B,y_train,coef,alpha,rmse))
             # Drop materialized primal candidates before dense kernel work.
             del A_iter, B_iter
@@ -442,6 +528,8 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                         rmse = float(np.sqrt(np.mean((Bop@coef+intercept-y_valid)**2)))
                         rows.append((rmse,widths[order-1],knots,degree,order,alpha))
                         self.matrix_free_diagnostics_.append({**diagnostic,"backend":Aop.backend})
+                        if certified:
+                            self.certificate_bounds_[knots,degree,order,alpha] = (0.,np.inf)
             elif primal_orders < last_order:
                 train_kernels = valid_kernels = None
                 if self.kernel_backend == "native":
@@ -458,7 +546,18 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                     if order <= primal_orders:
                         continue
                     self.selection_solver_counts_["kernel"] += 1
-                    if self.solver != "direct":
+                    if certified:
+                        cert = _make_certificate(left,right,order,y_train,y_valid,self.screening_diagnostics_)
+                        bounds = {}
+                        for alpha,rmse,upper in _verified_kernel_scores(
+                            K,cross,y_train,y_valid,_ALPHAS,incumbent_upper,
+                            self.screening_diagnostics_,self.krylov_steps,cert,bounds
+                        ):
+                            rows.append((rmse,widths[order-1],knots,degree,order,alpha))
+                            incumbent_upper = min(incumbent_upper,upper)
+                        for alpha,bound in bounds.items():
+                            self.certificate_bounds_[knots,degree,order,alpha] = bound
+                    elif self.solver in ("krylov","inverse_krylov"):
                         for alpha,rmse,upper in _screened_kernel_scores(
                             K,cross,valid_diag,y_train,y_valid,_ALPHAS,incumbent_upper,
                             self.screening_diagnostics_,self.krylov_steps,
@@ -467,7 +566,9 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                             rows.append((rmse,widths[order-1],knots,degree,order,alpha))
                             incumbent_upper = min(incumbent_upper,upper)
                     else:
-                        for alpha,prediction in zip(_ALPHAS,_kernel_ridge_predictions(K,cross,y_train,_ALPHAS)):
+                        for alpha,prediction in zip(_ALPHAS,_kernel_ridge_predictions(
+                            K,cross,y_train,_ALPHAS,cholesky_only=cholesky_only
+                        )):
                             rmse = float(np.sqrt(np.mean((prediction-y_valid)**2)))
                             rows.append((rmse,widths[order-1],knots,degree,order,alpha))
                 del train_kernels,valid_kernels,K,cross
@@ -476,6 +577,16 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
         best = min(rows)
         _, _, knots, degree, order, alpha = best
         self.selection_ = best
+        if certified:
+            winner = (knots,degree,order,alpha)
+            upper = self.certificate_bounds_.get(winner,(0.,np.inf))[1]
+            other_lower = min((bound[0] for key,bound in self.certificate_bounds_.items()
+                               if key!=winner),default=np.inf)
+            self.screening_diagnostics_["winner_certified"] = bool(
+                len(self.certificate_bounds_)==self.full_search_evaluations_
+                and np.isfinite(upper) and upper<other_lower)
+            self.screening_diagnostics_["winner_interval"] = self.certificate_bounds_.get(winner,(0.,np.inf))
+            self.screening_diagnostics_["other_lower_bound"] = other_lower
         self.selection_rows_ = rows
         self.n_features_in_ = X.shape[1]
         self.design_ = InterpolatedStateDesign(knots, degree, order).fit(X)
