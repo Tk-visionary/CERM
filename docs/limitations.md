@@ -6,8 +6,8 @@
 - Multiclass defaults to independent one-vs-rest heads. Experimental shared mode supports OVR, joint multinomial, and conservative blended heads. A 38-task external fixed-holdout suite found no guarded `auto` loss versus shared OVR, but this is not a universal safety guarantee and `auto` still exceeded its median fit-cost promotion gate.
 - Multilabel supports independent or shared-representation binary heads, but both assume conditionally independent labels and do not model label correlations.
 - Multi-output regression supports a safe independent mode and an experimental PC1-guided shared representation. Shared mode can miss output-specific structure and remains opt-in.
-- Ordinary regression uses a finite-state ridge head with a linear skip connection. Huber, single/multi-quantile, Poisson, Gamma, and Tweedie heads are experimental; generalized-head native and pickle-free export are not yet implemented.
-- Regression and generalized regression accept `sample_weight`; classification, multilabel, calibration, and CRR do not yet expose a complete weight contract. Numeric quantile state boundaries remain feature-distribution based, so integer weights need not equal literal row replication.
+- Ordinary regression uses fused residual V2 with a finite-state Ridge mean baseline; the historical Ridge-only estimator is available as CERMRidgeRegressor. Huber, single/multi-quantile, Poisson, Gamma, and Tweedie heads are experimental; generalized-head native and pickle-free export are not yet implemented.
+- Regression, generalized regression, and supported classification paths accept sample_weight. Shared classification, weighted calibration, target-aware typed binary preprocessing, and other combinations retain the explicit restrictions described below. Fixed-structure frequency weights and complete adaptive-fit replication have different contracts.
 - No ranking or survival heads yet.
 - Cross-fitted intercept/affine calibration is available but remains optional.
   It increases fit time and has only a four-task repeated-CV pilot so far.

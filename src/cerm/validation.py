@@ -33,6 +33,12 @@ _VALID_CALIBRATION = {"none", "intercept", "affine"}
 _VALID_RESOURCE_POLICIES = {"ignore", "warn", "raise"}
 
 
+def _finite_real(value: Any) -> bool:
+    return isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(
+        value, (bool, np.bool_)
+    ) and bool(np.isfinite(value))
+
+
 def validate_estimator_parameters(estimator: Any) -> None:
     """Validate public estimator parameters before any fitted state is created."""
 
@@ -58,7 +64,7 @@ def validate_estimator_parameters(estimator: Any) -> None:
         raise CERMParameterError("max_bins must be one of: 4, 8, 16")
     for name in ("subsample", "colsample"):
         value = getattr(estimator, name)
-        if not np.isfinite(value) or not (0.0 < float(value) <= 1.0):
+        if not _finite_real(value) or not (0.0 < float(value) <= 1.0):
             raise CERMParameterError(f"{name} must be in (0, 1]")
     if estimator.n_jobs is not None:
         if not isinstance(estimator.n_jobs, (int, np.integer)) or int(estimator.n_jobs) == 0:
@@ -125,7 +131,7 @@ def validate_estimator_parameters(estimator: Any) -> None:
         "calibration_min_signal": estimator.calibration_min_signal,
     }
     for name, value in nonnegative.items():
-        if not np.isfinite(value) or float(value) < 0:
+        if not _finite_real(value) or float(value) < 0:
             raise CERMParameterError(f"{name} must be finite and non-negative")
 
     choices = {
@@ -180,7 +186,7 @@ def validate_estimator_parameters(estimator: Any) -> None:
     for name, value in optional_positive.items():
         if value is None:
             continue
-        if not np.isfinite(value) or float(value) <= 0:
+        if not _finite_real(value) or float(value) <= 0:
             raise CERMParameterError(f"{name} must be None or a finite positive number")
         if name not in {"max_memory_mb", "max_estimated_peak_memory_mb"} and not isinstance(
             value, (int, np.integer)

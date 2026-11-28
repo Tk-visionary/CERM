@@ -2,12 +2,11 @@ from __future__ import annotations
 
 """Internal fused residual regression built on CERM finite-state programs.
 
-The public ``CERMRegressor`` keeps its historical ridge-head default. This
-module contains the production-shaped implementation of the research V2
-residual distribution head so it can be integrated behind an opt-in public
-strategy without depending on the separate research repository.
+The public CERMRegressor uses this residual distribution head; the historical
+finite-state mean model is preserved as a baseline and fallback.
 """
 
+from copy import copy
 from dataclasses import dataclass
 import time
 from typing import Iterable, Sequence
@@ -81,6 +80,10 @@ def integrate_survival(
         * (survival[:, :-1] + survival[:, 1:]),
         axis=1,
     )
+
+
+class ResidualHeadUnavailable(ValueError):
+    """Residual correction cannot be fit on this training partition."""
 
 
 class FusedThresholdHead:
@@ -192,6 +195,8 @@ class FusedThresholdHead:
                 "maxls": 30,
             },
         )
+        if not np.isfinite(result.fun) or not np.isfinite(result.x).all():
+            raise ResidualHeadUnavailable("residual optimizer returned non-finite values")
         self.optimize_result_ = result
         self.intercept_, self.threshold_coef_, self.state_coef_ = unpack(result.x)
         self.thresholds_ = np.asarray(thresholds, dtype=np.float64).copy()
@@ -482,7 +487,7 @@ class RawMultiResolutionFusedResidual:
         )
         thresholds = thresholds[(thresholds > lower) & (thresholds < upper)]
         if len(thresholds) < 2:
-            raise ValueError(
+            raise ResidualHeadUnavailable(
                 "residual target does not support enough non-degenerate thresholds"
             )
         return lower, upper, np.asarray(thresholds, dtype=np.float64)
@@ -824,10 +829,6 @@ class FusedResidualCERMRegressor:
             )
         )
         thresholds = thresholds[(thresholds > lower) & (thresholds < upper)]
-        if len(thresholds) < 2:
-            raise ValueError(
-                "residual target does not support enough non-degenerate thresholds"
-            )
         return lower, upper, np.asarray(thresholds, dtype=np.float64)
 
     @staticmethod
@@ -977,11 +978,22 @@ class FusedResidualCERMRegressor:
             )
         return list(dict.fromkeys(configs))
 
+    def _selection_partition(self, X, raw_X, y, train, valid, sample_weight):
+        if raw_X is None:
+            return self, X[train], X[valid]
+        # Do not pass target-dependent full-data encodings to an inner validation fold.
+        view = copy(self)
+        weight_train = None if sample_weight is None else sample_weight[train]
+        X_train = view._fit_input_adapter(raw_X.iloc[train], y[train], weight_train)
+        X_valid = view._transform_input(raw_X.iloc[valid])
+        return view, X_train, X_valid
+
     def _fit_large_n(
         self,
         X: np.ndarray,
         y: np.ndarray,
         sample_weight: np.ndarray | None = None,
+        raw_X=None,
     ):
         start = time.perf_counter()
         train_idx, valid_idx = train_test_split(
@@ -991,36 +1003,49 @@ class FusedResidualCERMRegressor:
         )
         weight_train = None if sample_weight is None else sample_weight[train_idx]
         weight_valid = None if sample_weight is None else sample_weight[valid_idx]
-        selection_baseline = self._make_baseline(X.shape[1]).fit(
-            X[train_idx],
+        view, X_train, X_valid = self._selection_partition(
+            X, raw_X, y, train_idx, valid_idx, sample_weight
+        )
+        selection_baseline = view._make_baseline(X_train.shape[1]).fit(
+            X_train,
             y[train_idx],
             sample_weight=weight_train,
         )
-        residual_train = y[train_idx] - selection_baseline.predict(X[train_idx])
+        residual_train = y[train_idx] - selection_baseline.predict(X_train)
         lower, upper, thresholds = self._thresholds(
             residual_train,
             self.n_bins,
             weight_train,
         )
-        labels_train = self._labels(residual_train, thresholds)
-        (
-            encoder,
-            feature_idx,
-            pairs,
-            fine_pairs,
-            maps,
-            bank,
-            metadata,
-            levels,
-        ) = self._feature_pair_bank(
-            X[train_idx],
-            labels_train,
-            X[valid_idx],
-            weight_train,
+        baseline_valid = selection_baseline.predict(X_valid)
+        # The calibration half chooses gamma; the evaluation half selects candidates.
+        calibration, evaluation = train_test_split(
+            np.arange(len(valid_idx)), test_size=0.5, random_state=self.random_state + 19
+        ) if len(valid_idx) >= 2 else (np.array([], dtype=int), np.arange(len(valid_idx)))
+        evaluation_weight = None if weight_valid is None else weight_valid[evaluation]
+        calibration_weight = None if weight_valid is None else weight_valid[calibration]
+        baseline_rmse = _weighted_rmse(
+            (y[valid_idx] - baseline_valid)[evaluation], evaluation_weight
         )
-        configs = self._candidate_configs(len(pairs), len(fine_pairs))
-        baseline_valid = selection_baseline.predict(X[valid_idx])
-        baseline_rmse = _weighted_rmse(y[valid_idx] - baseline_valid, weight_valid)
+        configs = []
+        if len(thresholds) >= 2 and len(calibration):
+            labels_train = self._labels(residual_train, thresholds)
+            (
+                encoder,
+                feature_idx,
+                pairs,
+                fine_pairs,
+                maps,
+                bank,
+                metadata,
+                levels,
+            ) = view._feature_pair_bank(
+                X_train,
+                labels_train,
+                X_valid,
+                weight_train,
+            )
+            configs = self._candidate_configs(len(pairs), len(fine_pairs))
         rows = [
             {
                 "kind": "current_mean",
@@ -1039,23 +1064,30 @@ class FusedResidualCERMRegressor:
                 n_fine_pairs=config.n_fine_pairs,
             )
             design_train, design_valid = bank.view(columns)
-            head = FusedThresholdHead(
-                spline_knots=self.spline_knots,
-                C=self._C(len(train_idx), weight_train),
-                max_iter=self.max_iter,
-                tol=self.tol,
-            ).fit(
-                design_train,
-                labels_train,
-                thresholds,
-                lower,
-                upper,
-                sample_weight=weight_train,
-            )
+            try:
+                head = FusedThresholdHead(
+                    spline_knots=self.spline_knots,
+                    C=self._C(len(train_idx), weight_train),
+                    max_iter=self.max_iter,
+                    tol=self.tol,
+                ).fit(
+                    design_train,
+                    labels_train,
+                    thresholds,
+                    lower,
+                    upper,
+                    sample_weight=weight_train,
+                )
+            except ResidualHeadUnavailable:
+                continue
             correction = head.predict_residual(design_valid)
-            gamma = self._gamma(target_residual, correction, weight_valid)
+            gamma = self._gamma(
+                target_residual[calibration], correction[calibration], calibration_weight
+            )
             prediction = baseline_valid + gamma * correction
-            rmse = _weighted_rmse(y[valid_idx] - prediction, weight_valid)
+            rmse = _weighted_rmse(
+                (y[valid_idx] - prediction)[evaluation], evaluation_weight
+            )
             rows.append(
                 {
                     "kind": "fused",
@@ -1101,6 +1133,8 @@ class FusedResidualCERMRegressor:
             self.n_bins,
             sample_weight,
         )
+        if len(self.thresholds_) < 2:
+            selected = rows[0]
         self.selected_kind_ = selected["kind"]
         self.selected_config_ = selected["config"]
         self.residual_scale_ = float(selected.get("gamma", 0.0))
@@ -1155,31 +1189,39 @@ class FusedResidualCERMRegressor:
             )
             state_encoder = ReferenceStateEncoder()
             design = state_encoder.fit_transform(codes)
-            self.head_ = FusedThresholdHead(
-                spline_knots=self.spline_knots,
-                C=self._C(len(y), sample_weight),
-                max_iter=self.max_iter,
-                tol=self.tol,
-            ).fit(
-                design,
-                labels_full,
-                self.thresholds_,
-                self.lower_,
-                self.upper_,
-                sample_weight=sample_weight,
-            )
-            self.representation_ = FittedNestedRepresentation(
-                encoder=encoder,
-                feature_idx=feature_idx,
-                pairs=pairs,
-                fine_pairs=fine_pairs,
-                levels=levels,
-                max_bins=self.max_bins,
-                max_main_level=config.max_main_level,
-                maps=maps,
-                state_encoder=state_encoder,
-            )
-            self.design_dim_ = int(design.shape[1])
+            try:
+                self.head_ = FusedThresholdHead(
+                    spline_knots=self.spline_knots,
+                    C=self._C(len(y), sample_weight),
+                    max_iter=self.max_iter,
+                    tol=self.tol,
+                ).fit(
+                    design,
+                    labels_full,
+                    self.thresholds_,
+                    self.lower_,
+                    self.upper_,
+                    sample_weight=sample_weight,
+                )
+            except ResidualHeadUnavailable:
+                selected = rows[0]
+                self.selected_kind_ = "current_mean"
+                self.selected_config_ = None
+                self.residual_scale_ = 0.0
+                self.head_ = None
+            if self.head_ is not None:
+                self.representation_ = FittedNestedRepresentation(
+                    encoder=encoder,
+                    feature_idx=feature_idx,
+                    pairs=pairs,
+                    fine_pairs=fine_pairs,
+                    levels=levels,
+                    max_bins=self.max_bins,
+                    max_main_level=config.max_main_level,
+                    maps=maps,
+                    state_encoder=state_encoder,
+                )
+                self.design_dim_ = int(design.shape[1])
 
         self.selection_rows_ = rows
         self.baseline_validation_rmse_ = baseline_rmse
@@ -1197,6 +1239,10 @@ class FusedResidualCERMRegressor:
                 else self.selected_config_.__dict__
             ),
             "selection_mode": "large_n_shared_holdout",
+            "calibration_rows": int(len(calibration)),
+            "evaluation_rows": int(len(evaluation)),
+            "selection_adapter_fold_local": raw_X is not None,
+            "final_solver_converged": None if self.head_ is None else bool(self.head_.optimize_result_.success),
             "residual_scale": self.residual_scale_,
             "baseline_validation_rmse": baseline_rmse,
             "selected_validation_rmse": self.selected_validation_rmse_,
@@ -1230,11 +1276,12 @@ class FusedResidualCERMRegressor:
         X: np.ndarray,
         y: np.ndarray,
         sample_weight: np.ndarray | None = None,
+        raw_X=None,
     ):
         start = time.perf_counter()
         n_splits = min(self.small_n_folds, max(2, len(y) // 20))
         if n_splits < 2:
-            return self._fit_large_n(X, y, sample_weight)
+            return self._fit_large_n(X, y, sample_weight, raw_X=raw_X)
         cv = KFold(
             n_splits=n_splits,
             shuffle=True,
@@ -1244,57 +1291,44 @@ class FusedResidualCERMRegressor:
         correction_oof = np.empty(len(y), dtype=np.float64)
         fold_id = np.full(len(y), -1, dtype=np.int16)
         fold_fit_seconds = []
+        unavailable_folds = 0
         for fold, (train, valid) in enumerate(cv.split(X)):
             t0 = time.perf_counter()
             weight_train = None if sample_weight is None else sample_weight[train]
-            baseline = self._make_baseline(X.shape[1]).fit(
-                X[train],
+            view, X_train, X_valid = self._selection_partition(
+                X, raw_X, y, train, valid, sample_weight
+            )
+            baseline = view._make_baseline(X_train.shape[1]).fit(
+                X_train,
                 y[train],
                 sample_weight=weight_train,
             )
-            train_residual = y[train] - baseline.predict(X[train])
-            baseline_oof[valid] = baseline.predict(X[valid])
-            correction = self._make_raw_correction(
-                len(train), weight_train
-            ).fit(
-                X[train],
-                train_residual,
-                sample_weight=weight_train,
-            )
-            correction_oof[valid] = correction.predict(X[valid])
+            train_residual = y[train] - baseline.predict(X_train)
+            baseline_oof[valid] = baseline.predict(X_valid)
+            try:
+                correction = view._make_raw_correction(len(train), weight_train).fit(
+                    X_train, train_residual, sample_weight=weight_train
+                )
+                correction_oof[valid] = correction.predict(X_valid)
+            except ResidualHeadUnavailable:
+                unavailable_folds += 1
+                correction_oof[valid] = 0.0
             fold_id[valid] = fold
             fold_fit_seconds.append(float(time.perf_counter() - t0))
         if np.any(fold_id < 0):
             raise RuntimeError("small-N cross-fit did not cover all rows")
 
         target_residual = y - baseline_oof
-        crossfit_scaled = np.empty(len(y), dtype=np.float64)
-        fold_gammas = []
-        for fold in range(n_splits):
-            held = fold_id == fold
-            calibration = ~held
-            calibration_weight = (
-                None
-                if sample_weight is None
-                else sample_weight[calibration]
-            )
-            gamma = self._gamma(
-                target_residual[calibration],
-                correction_oof[calibration],
-                calibration_weight,
-            )
-            fold_gammas.append(gamma)
-            crossfit_scaled[held] = gamma * correction_oof[held]
+        # The raw branch deploys an unscaled residual; evaluate that same rule.
+        # Do not calibrate gamma on OOF predictions produced by overlapping folds.
+        fold_gammas = [1.0] * n_splits
         baseline_rmse = _weighted_rmse(target_residual, sample_weight)
-        corrected_rmse = _weighted_rmse(
-            target_residual - crossfit_scaled,
-            sample_weight,
-        )
+        corrected_rmse = _weighted_rmse(target_residual - correction_oof, sample_weight)
         relative_improvement = float(
             (baseline_rmse - corrected_rmse) / max(baseline_rmse, 1e-12)
         )
         promote = bool(
-            relative_improvement > self.small_n_min_oof_improvement
+            unavailable_folds == 0 and relative_improvement > self.small_n_min_oof_improvement
         )
 
         self.baseline_ = self._make_baseline(X.shape[1]).fit(
@@ -1308,6 +1342,7 @@ class FusedResidualCERMRegressor:
             self.n_bins,
             sample_weight,
         )
+        promote = promote and len(self.thresholds_) >= 2
         self.selected_kind_ = "raw_fused" if promote else "current_mean"
         self.selected_config_ = None
         self.residual_scale_ = 1.0 if promote else 0.0
@@ -1316,19 +1351,26 @@ class FusedResidualCERMRegressor:
         self.head_ = None
         self.design_dim_ = 0
         if promote:
-            self.raw_correction_ = self._make_raw_correction(
-                len(y), sample_weight
-            ).fit(
-                X,
-                residual_full,
-                sample_weight=sample_weight,
-            )
-            self.lower_ = float(self.raw_correction_.lower_)
-            self.upper_ = float(self.raw_correction_.upper_)
-            self.thresholds_ = np.asarray(
-                self.raw_correction_.thresholds_, dtype=np.float64
-            )
-            self.design_dim_ = int(self.raw_correction_.state_dim_)
+            try:
+                self.raw_correction_ = self._make_raw_correction(
+                    len(y), sample_weight
+                ).fit(
+                    X,
+                    residual_full,
+                    sample_weight=sample_weight,
+                )
+            except ResidualHeadUnavailable:
+                promote = False
+                self.selected_kind_ = "current_mean"
+                self.residual_scale_ = 0.0
+                self.raw_correction_ = None
+            if promote:
+                self.lower_ = float(self.raw_correction_.lower_)
+                self.upper_ = float(self.raw_correction_.upper_)
+                self.thresholds_ = np.asarray(
+                    self.raw_correction_.thresholds_, dtype=np.float64
+                )
+                self.design_dim_ = int(self.raw_correction_.state_dim_)
 
         self.baseline_validation_rmse_ = baseline_rmse
         self.selected_validation_rmse_ = corrected_rmse if promote else baseline_rmse
@@ -1354,6 +1396,10 @@ class FusedResidualCERMRegressor:
             "small_n_gate_improvement": relative_improvement,
             "small_n_gate_threshold": self.small_n_min_oof_improvement,
             "crossfit_folds": n_splits,
+            "unavailable_folds": unavailable_folds,
+            "selection_adapter_fold_local": raw_X is not None,
+            "gamma_policy": "fixed_unit",
+            "final_solver_converged": None if self.raw_correction_ is None else bool(self.raw_correction_.head_.optimize_result_.success),
             "fold_gammas": tuple(float(value) for value in fold_gammas),
             "threshold_binary_solves": 0,
             "fused_candidate_solves": n_splits + int(promote),
@@ -1376,10 +1422,11 @@ class FusedResidualCERMRegressor:
             sample_weight,
         )
         matrix = self._fit_input_adapter(X_fit, y_array, weight_array)
+        raw_X = X_fit if isinstance(X_fit, pd.DataFrame) and self.adapter_ is not None else None
         if len(y_array) <= self.small_n_threshold:
-            result = self._fit_small_n(matrix, y_array, weight_array)
+            result = self._fit_small_n(matrix, y_array, weight_array, raw_X=raw_X)
         else:
-            result = self._fit_large_n(matrix, y_array, weight_array)
+            result = self._fit_large_n(matrix, y_array, weight_array, raw_X=raw_X)
         self.fit_diagnostics_["sample_weighted"] = self.sample_weighted_
         self.fit_diagnostics_["sample_weight_sum"] = self.sample_weight_sum_
         self.fit_diagnostics_["input_samples"] = self.n_input_samples_

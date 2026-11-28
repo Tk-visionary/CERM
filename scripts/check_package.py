@@ -93,7 +93,7 @@ def main() -> None:
             part in FORBIDDEN_PARTS or part.endswith(".egg-info")
             for part in path.parts
         )
-        if generated_part or path.name in FORBIDDEN_NAMES:
+        if generated_part or path.name in FORBIDDEN_NAMES or (path.is_file() and (".bak" in path.name or path.name.endswith("~"))):
             offenders.append(path)
     if offenders:
         fail(f"generated artifacts are present: {offenders[0]}")

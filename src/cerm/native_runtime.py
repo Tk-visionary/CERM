@@ -13,6 +13,8 @@ def load_native_predictor(
 ):
     """Load a CERM C ABI predictor from an existing shared library."""
 
+    if symbol not in {"cerm_predict", "cerm_graph_predict", "cerm_regression_predict", "cerm_fused_residual_predict"}:
+        raise ValueError("unsupported native predictor symbol")
     library_path = Path(library_path)
     if not library_path.is_file():
         raise FileNotFoundError(f"native CERM library not found: {library_path}")
@@ -58,6 +60,8 @@ def load_native_matrix_predictor(
 ):
     """Load a C ABI predictor that emits a row-major output matrix."""
 
+    if symbol != "cerm_shared_predict":
+        raise ValueError("unsupported native matrix predictor symbol")
     library_path = Path(library_path)
     if not library_path.is_file():
         raise FileNotFoundError(f"native CERM library not found: {library_path}")

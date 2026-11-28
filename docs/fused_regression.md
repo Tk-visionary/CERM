@@ -88,6 +88,20 @@ fixed implementation details rather than pretend HPO parameters.
 For legacy Ridge HPO, construct `CERMRidgeRegressor` and use its historical
 parameter surface.
 
+## Internal validation contract
+
+Target-dependent categorical adapters are trained inside each internal selection
+partition. Validation rows use only that partition's fitted adapter. The final
+adapter and baseline are refitted on all supplied training rows.
+
+The small-sample raw branch is selected with an unscaled out-of-fold
+correction, the same rule deployed by the final model. For the large-sample
+branch the held-out rows are split into a calibration subset (scale estimation)
+and an evaluation subset (candidate selection). These internal selection
+scores are not estimates of generalization on an independent external test set.
+If residual thresholds collapse, the finite-state mean remains available.
+Optimizer convergence is recorded separately from finite-solution availability.
+
 ## Typed input and sample weights
 
 `fit(X, y, sample_weight=None)` accepts dense numeric arrays and pandas

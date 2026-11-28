@@ -285,14 +285,12 @@ class CompiledProgram:
         if manifest.get("system") != platform.system():
             raise RuntimeError("compiled CERM artifact targets a different operating system")
 
-        def verify(record: dict[str, Any]) -> Path:
-            artifact = manifest_path.parent / record["file"]
-            payload = artifact.read_bytes()
-            if len(payload) != int(record["bytes"]):
-                raise ValueError(f"byte-count mismatch for {artifact.name}")
-            if hashlib.sha256(payload).hexdigest() != record["sha256"]:
-                raise ValueError(f"SHA-256 mismatch for {artifact.name}")
-            return artifact
+        from .io import _verify_record, verify_export
+
+        manifest = verify_export(manifest_path)
+
+        def verify(record):
+            return _verify_record(manifest_path.parent, record)
 
         library_path = verify(manifest["library"])
         source_record = manifest.get("source")

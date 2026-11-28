@@ -878,7 +878,16 @@ class FiniteStateRidgeRegressor:
                 self.intercept_ = float(self.regressor_.intercept_)
             else:
                 self.regressor_ = None
-                self.intercept_ = 0.0
+                # Even collapsed state columns have a reference-state lookup.
+                self.lookup_ = [
+                    np.zeros(int(card), dtype=np.float64)
+                    for card in (() if self.state_encoder_ is None else self.state_encoder_.cardinalities_)
+                ]
+                self.intercept_ = (
+                    float(np.average(residual, weights=sample_weight))
+                    if self.state_encoder_ is not None or not linear_design.shape[1]
+                    else 0.0
+                )
         else:
             self.linear_regressor_ = None
             self.regressor_ = None
@@ -1565,14 +1574,12 @@ class CompiledRegressionProgram:
         if manifest.get("machine") != platform.machine() or manifest.get("system") != platform.system():
             raise RuntimeError("compiled regression artifact targets a different platform")
 
+        from .io import _verify_record, verify_export
+
+        manifest = verify_export(manifest_path)
+
         def verify(record):
-            artifact = manifest_path.parent / record["file"]
-            payload = artifact.read_bytes()
-            if len(payload) != int(record["bytes"]):
-                raise ValueError(f"byte-count mismatch for {artifact.name}")
-            if hashlib.sha256(payload).hexdigest() != record["sha256"]:
-                raise ValueError(f"SHA-256 mismatch for {artifact.name}")
-            return artifact
+            return _verify_record(manifest_path.parent, record)
 
         library = verify(manifest["library"])
         source_record = manifest.get("source")
