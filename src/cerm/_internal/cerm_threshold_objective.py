@@ -70,7 +70,7 @@ def chunked_threshold_objective(design, target, basis, l2, weights=None, chunk_r
         grad_state = np.zeros((width, rank), dtype=np.float64)
         for start in range(0, n, chunk_rows):
             stop = min(n, start + chunk_rows)
-            if isinstance(design, ImplicitColumnDesign):
+            if isinstance(design, (ImplicitColumnDesign, StateCodeDesign)):
                 block = design.row_slice(start, stop)
                 transpose_dot = block.transpose_dot
             else:
@@ -98,3 +98,96 @@ def chunked_threshold_objective(design, target, basis, l2, weights=None, chunk_r
         return loss, np.concatenate([[grad_intercept], grad_threshold, grad_state.ravel()])
 
     return evaluate
+
+
+class StateCodeDesign:
+    """Reference-state one-hot operator on codes, without any CSR allocation.
+
+    Columns with unknown or reference (zero) states contribute nothing.
+    The selected code columns share a single row-major maximal code bank.
+    """
+
+    def __init__(self, codes, cardinalities, columns=None):
+        self.codes = np.asarray(codes)
+        self.cardinalities = np.asarray(cardinalities, dtype=np.int64)
+        if self.codes.ndim != 2 or self.cardinalities.shape != (self.codes.shape[1],):
+            raise ValueError("state code layout mismatch")
+        if not np.issubdtype(self.codes.dtype, np.integer):
+            raise ValueError("state codes must be integers")
+        if np.any(self.cardinalities < 1):
+            raise ValueError("state cardinalities must be positive")
+        self.columns = (np.arange(self.codes.shape[1], dtype=np.int64)
+                        if columns is None else np.asarray(columns, dtype=np.int64))
+        if (self.columns.ndim != 1 or np.any(self.columns < 0)
+                or np.any(self.columns >= self.codes.shape[1])
+                or len(np.unique(self.columns)) != len(self.columns)):
+            raise ValueError("invalid state column selection")
+        self.offsets = np.r_[0, np.cumsum(self.cardinalities[self.columns] - 1)]
+        self.shape = (len(self.codes), int(self.offsets[-1]))
+
+    def _encoded_rows(self):
+        # A bounded row chunk gets one compact coordinate per semantic slot.
+        # Sentinel width denotes an inactive/reference/unknown state.
+        if not hasattr(self, "_row_indices"):
+            codes = self.codes[:, self.columns]
+            cards = self.cardinalities[self.columns]
+            self._row_indices = np.where(
+                (codes > 0) & (codes < cards[None, :]),
+                self.offsets[:-1][None, :] + codes - 1,
+                self.shape[1],
+            )
+        return self._row_indices
+
+    def __matmul__(self, values):
+        values = np.asarray(values, dtype=np.float64)
+        if values.ndim not in (1, 2) or values.shape[0] != self.shape[1]:
+            raise ValueError("state coefficient shape mismatch")
+        padded = np.concatenate(
+            [values, np.zeros((1,) + values.shape[1:], dtype=np.float64)], axis=0
+        )
+        if len(self.codes) > 4096:
+            result = np.empty((len(self.codes),) + values.shape[1:], dtype=np.float64)
+            for start in range(0, len(self.codes), 4096):
+                stop = min(start + 4096, len(self.codes))
+                result[start:stop] = self.row_slice(start, stop) @ values
+            return result
+        return padded[self._encoded_rows()].sum(axis=1)
+
+    def transpose_dot(self, values):
+        values = np.asarray(values, dtype=np.float64)
+        if values.ndim not in (1, 2) or len(values) != len(self.codes):
+            raise ValueError("state gradient shape mismatch")
+        indices = self._encoded_rows().ravel()
+        width, slots = self.shape[1], len(self.columns)
+        if values.ndim == 1:
+            return np.bincount(indices, weights=np.repeat(values, slots),
+                               minlength=width+1)[:width]
+        result = np.empty((width, values.shape[1]), dtype=np.float64)
+        for r in range(values.shape[1]):
+            result[:, r] = np.bincount(
+                indices, weights=np.repeat(values[:, r], slots),
+                minlength=width+1,
+            )[:width]
+        return result
+
+    def row_slice(self, start, stop):
+        return StateCodeDesign(self.codes[start:stop], self.cardinalities, self.columns)
+
+
+class StateCodeBank:
+    """The same encoded-coordinate IDs as EncodedColumnBank, with no CSR."""
+
+    def __init__(self, train_codes, valid_codes, cardinalities):
+        self.train = np.asarray(train_codes)
+        self.valid = np.asarray(valid_codes)
+        self.cardinalities = np.asarray(cardinalities, dtype=np.int64)
+        self.offsets = np.r_[0, np.cumsum(self.cardinalities - 1)]
+
+    def encoded_indices(self, columns):
+        parts = [np.arange(self.offsets[j], self.offsets[j+1], dtype=np.int64)
+                 for j in columns]
+        return np.concatenate(parts) if parts else np.empty(0, dtype=np.int64)
+
+    def view(self, columns):
+        return (StateCodeDesign(self.train, self.cardinalities, columns),
+                StateCodeDesign(self.valid, self.cardinalities, columns))

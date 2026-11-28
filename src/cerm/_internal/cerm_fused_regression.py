@@ -29,9 +29,9 @@ from .cerm_nested_representation import (
 )
 from .cerm_state_design import ReferenceStateEncoder
 from .cerm_survival import choose_resolution_caps, project_survival
-from .cerm_safe_screening import screened_mean_mi_pairs
+from .cerm_safe_screening import certified_mean_mi_pairs
 from .cerm_threshold_objective import (
-    ImplicitColumnDesign, chunked_threshold_objective, transfer_warm_start,
+    ImplicitColumnDesign, StateCodeDesign, StateCodeBank, chunked_threshold_objective, transfer_warm_start,
 )
 from .cerm_weighted_representation import (
     WeightedNestedQuantileEncoder,
@@ -140,7 +140,7 @@ class FusedThresholdHead:
         sample_weight: np.ndarray | None = None,
         initial_theta: np.ndarray | None = None,
     ) -> "FusedThresholdHead":
-        if not isinstance(design, ImplicitColumnDesign):
+        if not isinstance(design, (ImplicitColumnDesign, StateCodeDesign)):
             design = sparse.csr_matrix(design, dtype=np.float64)
         target = np.asarray(labels, dtype=np.float64)
         basis = self._fit_basis(thresholds, lower, upper)
@@ -264,7 +264,7 @@ class FusedThresholdHead:
         return self
 
     def predict_survival(self, design) -> np.ndarray:
-        if not isinstance(design, ImplicitColumnDesign):
+        if not isinstance(design, (ImplicitColumnDesign, StateCodeDesign)):
             design = sparse.csr_matrix(design, dtype=np.float64)
         basis = self._basis(self.thresholds_, self.lower_, self.upper_)
         latent = np.asarray(design @ self.state_coef_) + self.threshold_coef_[None, :]
@@ -928,6 +928,8 @@ class FusedResidualCERMRegressor:
         labels_train: np.ndarray,
         X_valid: np.ndarray,
         sample_weight: np.ndarray | None = None,
+        *,
+        build_bank: bool = True,
     ):
         levels = tuple(level for level in (4, 8, 16) if level <= self.max_bins)
         ranking_level = 8 if self.max_bins >= 8 else 4
@@ -967,7 +969,7 @@ class FusedResidualCERMRegressor:
         }
         self._screening_stats_ = None
         if getattr(self, "training_backend", "reference") != "reference":
-            pairs, self._screening_stats_ = screened_mean_mi_pairs(
+            pairs, self._screening_stats_ = certified_mean_mi_pairs(
                 states_train[ranking_level], labels_train, self.max_pairs,
                 self.max_interaction_features, sample_weight=sample_weight,
             )
@@ -989,6 +991,9 @@ class FusedResidualCERMRegressor:
             pairs=pairs,
             fine_pairs=fine_pairs,
         )
+        if not build_bank:
+            return (encoder, np.asarray(feature_idx, dtype=np.int64),
+                    tuple(pairs), tuple(fine_pairs), maps, None, None, levels)
         train_codes = build_nested_codes(
             states_train,
             encoder=encoder,
@@ -1013,11 +1018,12 @@ class FusedResidualCERMRegressor:
             maps=maps,
             dtype=np.int32,
         )
-        bank = EncodedColumnBank.build(
-            train_codes,
-            valid_codes,
-            ReferenceStateEncoder,
-        )
+        if getattr(self, "training_backend", "reference") == "reference":
+            bank = EncodedColumnBank.build(train_codes, valid_codes, ReferenceStateEncoder)
+        else:
+            # Same fitted cardinalities and global encoded-coordinate ordering.
+            state_encoder = ReferenceStateEncoder().fit(train_codes)
+            bank = StateCodeBank(train_codes, valid_codes, state_encoder.cardinalities_)
         metadata = maximal_code_metadata(
             levels=levels,
             n_features=len(feature_idx),
@@ -1155,8 +1161,7 @@ class FusedResidualCERMRegressor:
             if backend == "reference":
                 design_train, design_valid = bank.view(columns)
             else:
-                design_train = ImplicitColumnDesign(bank.train, indices)
-                design_valid = ImplicitColumnDesign(bank.valid, indices)
+                design_train, design_valid = bank.view(columns)
                 if previous_head is not None:
                     initial_theta = transfer_warm_start(
                         previous_head.optimize_result_.x, previous_indices, indices,
@@ -1264,6 +1269,7 @@ class FusedResidualCERMRegressor:
                 labels_full,
                 X[:0],
                 sample_weight,
+                build_bank=False,
             )
             config = self.selected_config_
             pairs = tuple(pairs[: config.n_pairs])
@@ -1293,7 +1299,11 @@ class FusedResidualCERMRegressor:
                 dtype=np.int32,
             )
             state_encoder = ReferenceStateEncoder()
-            design = state_encoder.fit_transform(codes)
+            if backend == 'reference':
+                design = state_encoder.fit_transform(codes)
+            else:
+                state_encoder.fit(codes)
+                design = StateCodeDesign(codes, state_encoder.cardinalities_)
             try:
                 self.head_ = FusedThresholdHead(
                     spline_knots=self.spline_knots,
@@ -1349,6 +1359,7 @@ class FusedResidualCERMRegressor:
             "calibration_rows": int(len(calibration)),
             "screening": getattr(view, "_screening_stats_", None),
             "warm_started_candidates": warm_started_candidates,
+            "residual_design_storage": "csr" if backend == "reference" else "state_codes",
             "objective_backend": None if self.head_ is None else self.head_.objective_backend_,
             "adaptive_resolution_caps": None if self.selected_kind_ != "fused" or self._resolution_caps_ is None else tuple(map(int, self._resolution_caps_)),
             "evaluation_rows": int(len(evaluation)),

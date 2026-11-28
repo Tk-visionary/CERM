@@ -172,27 +172,60 @@ opt-in pending independent, task-wise quality and cost validation.
 ## Experimental efficient training backends
 
 `training_backend="reference"` retains the historical candidate objective and
-full finite-state pair ranking. `"efficient"` activates mean multilabel MI
-upper-bound screening, a streaming top-k heap, logical column subsets of the
-maximal CSR bank, a chunked loss/gradient evaluator, and warm starts on shared
-encoded coordinates. `"native"` uses an optional C++ ABI-v2 loss/gradient
-kernel on the same maximal CSR bank and falls back to the efficient evaluator
-when unavailable. These experimental modes are not bitwise model-preserving:
-floating-point accumulation order and finite solver tolerances can affect
-selection. They remain opt-in.
+exhaustive finite-state pair ranking. `"efficient"` uses certified screening
+for unweighted ordered threshold labels, an integer state-code bank with
+logical candidate views, chunked loss/gradient evaluation, and warm starts on
+shared encoded coordinates. `"native"` additionally uses an optional C++
+ABI-v2 state-code loss/gradient kernel and falls back to Python if unavailable.
 
-For finite states A, B and binary threshold target Y the pair ranking gain is
-I(Y; A,B) - max(I(Y; A), I(Y; B)). The chain rule and nonnegative conditional
-entropy give the upper bound min(H(Y) - max(I(Y; A), I(Y; B)), H(A), H(B)).
-Averaging over active threshold targets yields an upper bound on the mean
-pair gain. Prune only when the bound plus a numerical guard is strictly below
-the incumbent kth gain; retain the original full tuple ordering for ties. The
-real-arithmetic bound is exact; the current floating-point guard is not a
-formal interval certificate for every architecture.
+For finite states A, B and binary threshold target Y the pair-ranking gain is
 
-The efficient backend still constructs the maximal CSR bank and the threshold
-label matrix; it avoids separate candidate CSR matrices and limits temporary
-logit/gradient workspace by row chunks. Native evaluation accumulates per-row
-without an n-by-threshold temporary. Candidate warm starts transfer only
-matching encoded coordinates. Exact exhaustive ranking remains the default
-and the raw small-sample interaction search is not yet screened.
+```text
+G(A,B;Y) = min(H(Y|A), H(Y|B)) - H(Y|A,B).
+```
+
+One ordinal contingency histogram per pair provides all binary threshold
+counts, avoiding a separate row scan per threshold. Concavity of binary
+entropy gives a piecewise-linear lower bound on conditional entropy using
+32 equally spaced rational knots (symmetry reduces the stored grid to 17).
+Subtracting this lower bound from the marginal conditional-entropy upper bound
+gives a certified upper bound on the gain. Ambiguous candidates refine the
+bound with detailed count-log enclosures.
+
+The count-log kernel encloses c*log(c) using correctly rounded Decimal log
+values and outward-rounded fixed-point integers. All subsequent bounds use
+integer operations with an explicit overflow guard. Strict separation of
+the selected lower endpoints from all rejected upper endpoints certifies
+top-k **membership** for the mathematical mean MI criterion. The selected
+pairs use the historical floating-point ordering; this is not a guarantee
+of bitwise equality of all floating-point rankings. At ambiguous boundaries,
+for nonuniform weights, non-ordinal targets, or outside the integer and
+histogram budgets, the implementation falls back to the historical exhaustive
+ranking and does not claim a certificate.
+
+For the shared residual branch, the efficient/native backends no longer
+construct the maximal CSR bank or candidate CSR training designs. Selected
+code columns share the integer bank; forward evaluation gathers fitted
+state coefficients and the adjoint reduces by state coordinate. Native
+evaluation accumulates per row without a dense row-by-threshold temporary.
+The Python evaluator bounds temporary gather workspace by row chunks.
+The Ridge baseline, small-sample raw branch, dense threshold labels, and
+the existing prediction/portable export contracts are unchanged. The
+experimental modes are not bitwise model-preserving in general; optimizer
+tolerances and accumulation order can change selection.
+
+## Research-only interpolated state model
+
+The internal `InterpolatedStateRegressor` prototype explores a continuous
+extension of finite-state tables: nonnegative spline basis weights sum to
+one on each feature, and low-order tensor products interpolate interaction
+tables. Training-only validation chooses the knot resolution, spline degree,
+interaction order and ridge penalty. The bounded dual eigensystem reuses
+regularization paths for small partitions; larger partitions use sparse LSQR.
+
+This is not an exported estimator or a supported fused IR branch. The pilot
+supports finite numeric matrices with at most 12 features, caps the interaction
+order, and does not expose sample weights or native inference. Further cost,
+calibration, external quality and deployment validation is required. Research
+benchmark scripts and raw results stay outside the package repository in
+accordance with the benchmark policy.

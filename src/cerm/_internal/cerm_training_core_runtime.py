@@ -274,6 +274,15 @@ class NativeTrainingCore:
             ]
             self._fused_threshold.restype = ctypes.c_int
 
+        self._fused_codes = getattr(self._library, "cerm_fused_threshold_codes_f64", None)
+        if self._fused_codes is not None:
+            self._fused_codes.argtypes = [
+                int32_p, ctypes.c_int, ctypes.c_int, int32_p, int32_p, int32_p, ctypes.c_int,
+                double_p, double_p, ctypes.c_int, ctypes.c_int,
+                double_p, double_p, ctypes.c_double, double_p, double_p,
+            ]
+            self._fused_codes.restype = ctypes.c_int
+
     @staticmethod
     def _ptr(array: np.ndarray, ctype):
         return array.ctypes.data_as(ctypes.POINTER(ctype))
@@ -936,11 +945,57 @@ class NativeTrainingCore:
         self._check_status(status, "quotient_pair_gains")
         return candidate_offsets, full, gain_a, gain_b, flags
 
+    def _fused_codes_objective(self, design, target, basis, l2, weights):
+        if self._fused_codes is None:
+            raise TrainingCoreUnavailable("native core lacks state-code objective extension")
+        n, width = design.codes.shape
+        target = np.ascontiguousarray(target, dtype=np.float64)
+        basis = np.ascontiguousarray(basis, dtype=np.float64)
+        if (target.ndim != 2 or basis.ndim != 2 or target.shape[0] != n
+                or target.shape[1] != basis.shape[0] or n == 0):
+            raise ValueError("native state-code objective shape mismatch")
+        thresholds, rank = basis.shape
+        if max(n, width, design.shape[1], thresholds, rank,
+               int(design.cardinalities.max(initial=0))) > np.iinfo(np.int32).max:
+            raise TrainingCoreUnavailable("native state-code objective exceeds int32 bounds")
+        if design.codes.size and (design.codes.min() < 0 or design.codes.max() > np.iinfo(np.int32).max):
+            raise TrainingCoreUnavailable("native state-code values exceed int32 bounds")
+        codes = np.ascontiguousarray(design.codes, dtype=np.int32)
+        columns = np.ascontiguousarray(design.columns, dtype=np.int32)
+        cards = np.ascontiguousarray(design.cardinalities[design.columns], dtype=np.int32)
+        offsets = np.ascontiguousarray(design.offsets, dtype=np.int32)
+        scale = (np.full(n, 1.0/(n*thresholds)) if weights is None else
+                 np.ascontiguousarray(np.asarray(weights, dtype=np.float64)/(float(np.sum(weights))*thresholds)))
+        if scale.shape != (n,) or not np.isfinite(scale).all() or np.any(scale < 0):
+            raise ValueError("native state-code objective weight mismatch")
+
+        def evaluate(theta):
+            theta = np.ascontiguousarray(theta, dtype=np.float64)
+            if theta.shape != (1 + rank + design.shape[1]*rank,):
+                raise ValueError("native state-code parameter layout mismatch")
+            loss = np.empty(1, dtype=np.float64)
+            gradient = np.empty_like(theta)
+            ip = ctypes.c_int32
+            dp = ctypes.c_double
+            status = self._fused_codes(
+                self._ptr(codes, ip), n, width, self._ptr(columns, ip),
+                self._ptr(cards, ip), self._ptr(offsets, ip), len(columns),
+                self._ptr(target, dp), self._ptr(basis, dp), thresholds, rank,
+                self._ptr(scale, dp), self._ptr(theta, dp), float(l2),
+                self._ptr(loss, dp), self._ptr(gradient, dp),
+            )
+            self._check_status(status, "fused_threshold_codes")
+            return float(loss[0]), gradient
+
+        return evaluate
+
     def fused_threshold_objective(self, design, target, basis, l2, weights=None):
         """Prepare a bounded-workspace native loss/gradient callable."""
         from scipy import sparse
-        from .cerm_threshold_objective import ImplicitColumnDesign
+        from .cerm_threshold_objective import ImplicitColumnDesign, StateCodeDesign
 
+        if isinstance(design, StateCodeDesign):
+            return self._fused_codes_objective(design, target, basis, l2, weights)
         if self._fused_threshold is None:
             raise TrainingCoreUnavailable("native core lacks fused_threshold extension")
         if isinstance(design, ImplicitColumnDesign):

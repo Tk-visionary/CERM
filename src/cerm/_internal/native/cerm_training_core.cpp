@@ -1638,3 +1638,62 @@ extern "C" CERM_EXPORT int cerm_fused_threshold_objective_f64(
     for (size_t k=0; k<params; ++k) if (!std::isfinite(gradient[k])) return -6;
     return 0;
 }
+
+extern "C" CERM_EXPORT int cerm_fused_threshold_codes_f64(
+    const int32_t* codes, int n, int width, const int32_t* columns,
+    const int32_t* cards, const int32_t* offsets, int selected,
+    const double* target, const double* basis, int thresholds, int rank,
+    const double* row_scale, const double* theta, double l2,
+    double* loss_out, double* gradient) {
+    if (!codes || !columns || !cards || !offsets || !target || !basis ||
+        !row_scale || !theta || !loss_out || !gradient || n <= 0 ||
+        width < 0 || selected < 0 || thresholds <= 0 || rank <= 0 ||
+        !std::isfinite(l2) || l2 < 0 || offsets[0] != 0) return -1;
+    for (int j=0; j<selected; ++j) {
+        if (columns[j]<0 || columns[j]>=width || cards[j]<1 ||
+            offsets[j+1]-offsets[j]!=cards[j]-1) return -2;
+    }
+    const size_t params=1+size_t(rank)+size_t(offsets[selected])*rank;
+    std::fill(gradient,gradient+params,0.0);
+    std::vector<double> latent(rank), lg(rank);
+    const size_t base=1+size_t(rank);
+    double loss=0.0;
+    for (int i=0; i<n; ++i) {
+        const int32_t* row=codes+size_t(i)*width;
+        if (!std::isfinite(row_scale[i]) || row_scale[i]<0) return -4;
+        std::copy(theta+1,theta+base,latent.begin());
+        std::fill(lg.begin(),lg.end(),0.0);
+        for (int j=0; j<selected; ++j) {
+            int code=row[columns[j]];
+            if (code<=0 || code>=cards[j]) continue;
+            const double* coef=theta+base+size_t(offsets[j]+code-1)*rank;
+            for(int r=0;r<rank;++r) latent[r]+=coef[r];
+        }
+        for (int t=0;t<thresholds;++t) {
+            const double* b=basis+size_t(t)*rank;
+            double z=theta[0];
+            for(int r=0;r<rank;++r) z+=latent[r]*b[r];
+            const double y=target[size_t(i)*thresholds+t];
+            loss+=row_scale[i]*(std::max(z,0.0)+std::log1p(std::exp(-std::abs(z)))-y*z);
+            const double clipped=std::max(-40.0,std::min(40.0,z));
+            const double error=row_scale[i]*(1.0/(1.0+std::exp(-clipped))-y);
+            gradient[0]+=error;
+            for(int r=0;r<rank;++r) lg[r]+=error*b[r];
+        }
+        for(int r=0;r<rank;++r) gradient[1+r]+=lg[r];
+        for(int j=0;j<selected;++j) {
+            int code=row[columns[j]];
+            if(code<=0 || code>=cards[j]) continue;
+            double* g=gradient+base+size_t(offsets[j]+code-1)*rank;
+            for(int r=0;r<rank;++r) g[r]+=lg[r];
+        }
+    }
+    for(size_t k=1;k<params;++k) {
+        loss+=0.5*l2*theta[k]*theta[k];
+        gradient[k]+=l2*theta[k];
+    }
+    *loss_out=loss;
+    if(!std::isfinite(loss)) return -6;
+    for(size_t k=0;k<params;++k) if(!std::isfinite(gradient[k])) return -6;
+    return 0;
+}
