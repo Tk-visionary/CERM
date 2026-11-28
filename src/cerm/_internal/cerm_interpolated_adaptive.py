@@ -16,10 +16,13 @@ from .cerm_interpolated_certificate import (
     CertificateUnavailable, Interval, _down, _up,
 )
 from .cerm_interpolated_krylov import shared_shifted_krylov
-from .cerm_interpolated_operator import matrix_free_ridge_path, native_kernel_orders
+from .cerm_interpolated_operator import PackedSplineBasis, matrix_free_ridge_path
+from .cerm_interpolated_cache import make_partial_csr
+from .cerm_training_core_runtime import TrainingCoreUnavailable
 
 _UNKNOWN = (0., np.inf)
 _WORK_BYTES = 32 * 1024**2
+_CACHE_BYTES = 2 * 1024**2
 
 
 def _center(x):
@@ -46,7 +49,7 @@ class DirectionalRidgeBounds:
             raise CertificateUnavailable("negative centered row norm upper bound")
         self.row_rms = min(certificate.row_rms,float(trace.sqrt().hi))
 
-    def evaluate(self,vector,alpha,dual=False):
+    def evaluate(self,vector,alpha,dual=False,*,incumbent=np.inf):
         c = self.cert
         if not np.isfinite(alpha) or alpha<=0.:
             raise CertificateUnavailable("invalid ridge shift")
@@ -71,7 +74,7 @@ class DirectionalRidgeBounds:
         # residual interval is only a heuristic; its exact dyadic value is
         # used in every bound. This avoids assuming d itself is exact.
         v = Interval.point(.5*d.lo+.5*d.hi).checked()
-        if np.any(v.lo):
+        if low<=incumbent and np.any(v.lo):
             g = c.valid.apply(v,True)-self.mu.multiply(v.total())
             numerator = _down(_dot(v,d).lo-_up(g.norm().hi*error))
             divisor = _up(v.norm().hi*Interval.point(v.lo.size).sqrt().hi)
@@ -137,9 +140,14 @@ def _landmark_basis(system,seed,threads):
     if rank<8:
         return None
     ix = np.sort(np.random.default_rng(seed).choice(n,rank,replace=False))
-    parts = list(system.operator.parts)
-    subsets = [part[ix] for part in parts]
-    kernels = native_kernel_orders(parts,subsets,order,threads)
+    # Reuse the already packed training basis. Landmark rows need only a
+    # small indexed copy, rather than a second full training packing.
+    packed = system.operator.base.packed
+    subset = object.__new__(PackedSplineBasis)
+    subset.indices = np.ascontiguousarray(packed.indices[ix])
+    subset.values = np.ascontiguousarray(packed.values[ix])
+    subset.cards = packed.cards
+    kernels = system.operator.core.interpolated_kernel(packed,subset,order,threads)
     if kernels is None:
         return None
     C = kernels[-1].copy()
@@ -169,7 +177,7 @@ def _landmark_basis(system,seed,threads):
 def _basis(system,seed,threads):
     try:
         return _landmark_basis(system,seed,threads)
-    except (linalg.LinAlgError,ValueError,FloatingPointError,MemoryError):
+    except (linalg.LinAlgError,ValueError,FloatingPointError,MemoryError,TrainingCoreUnavailable,OSError):
         return None
 
 
@@ -223,7 +231,7 @@ def _intersection(a,b):
 
 
 def adaptive_matrix_free_scores(operator,valid,y,y_valid,alphas,certificate,incumbent,
-                                *,steps=96,seed=17,threads=1,maxiter=640):
+                                *,steps=96,seed=17,threads=1,maxiter=640,cache_bytes=None):
     """Yield (shift, approximate score or None, interval, diagnostics).
 
     A None score means strict certified elimination. Surviving approximate
@@ -232,13 +240,15 @@ def adaptive_matrix_free_scores(operator,valid,y,y_valid,alphas,certificate,incu
     intervals the caller must discard this entire attempted selection.
     """
     alphas = tuple(float(a) for a in alphas)
-    system = _CenteredSystem(operator,y)
     directional = None
     if certificate is not None:
         try:
             directional = DirectionalRidgeBounds(certificate)
         except (CertificateUnavailable,FloatingPointError):
             pass
+    cache = make_partial_csr(operator,(_CACHE_BYTES if cache_bytes is None else cache_bytes)
+                               if directional is not None else 0)
+    system = _CenteredSystem(cache,y)
     if directional is not None:
         proposals,k = _proposals(system,alphas,steps)
         basis = _basis(system,seed,threads)
@@ -250,14 +260,15 @@ def adaptive_matrix_free_scores(operator,valid,y,y_valid,alphas,certificate,incu
         stats = {"solver":"adaptive_matrix_free","dual":system.dual,
                  "krylov_steps":k,"preconditioner_rank":0 if basis is None else len(basis[1]),
                  "preconditioner_bytes":0 if basis is None else basis[0].nbytes+basis[1].nbytes,
-                 "refinement_steps":0,"certificates":0,"unavailable":0,"fallback":False}
+                 "refinement_steps":0,"certificates":0,"unavailable":0,"fallback":False,
+                 "cached_rows":cache.cached_rows,"partial_csr_bytes":cache.cache_bytes}
         bound = _UNKNOWN
         score = None
         if directional is not None:
             def evaluate(x):
                 nonlocal bound,score
                 try:
-                    current,estimate = directional.evaluate(x,alpha,system.dual)
+                    current,estimate = directional.evaluate(x,alpha,system.dual,incumbent=best)
                 except (CertificateUnavailable,FloatingPointError):
                     stats["unavailable"] += 1
                     return
@@ -270,7 +281,7 @@ def adaptive_matrix_free_scores(operator,valid,y,y_valid,alphas,certificate,incu
             latest = proposals[i]
             evaluate(latest)
             if not resolved():
-                for j,x in _checkpoints(system,alpha,latest,basis,maxiter):
+                for j,x in _checkpoints(system,alpha,latest,basis,maxiter,chunk=32):
                     latest = x
                     stats["refinement_steps"] = j
                     evaluate(x)
@@ -284,13 +295,13 @@ def adaptive_matrix_free_scores(operator,valid,y,y_valid,alphas,certificate,incu
             def resolved():
                 return False
         if directional is not None and system.dual and not resolved():
-            primal = _CenteredSystem(operator,y,dual=False)
+            primal = _CenteredSystem(cache,y,dual=False)
             w,_ = system.coefficients(latest)
 
             def evaluate_primal(coef):
                 nonlocal score,bound
                 try:
-                    current,estimate = directional.evaluate(coef,alpha,False)
+                    current,estimate = directional.evaluate(coef,alpha,False,incumbent=best)
                 except (CertificateUnavailable,FloatingPointError):
                     stats["unavailable"] += 1
                     return
@@ -300,7 +311,7 @@ def adaptive_matrix_free_scores(operator,valid,y,y_valid,alphas,certificate,incu
 
             evaluate_primal(w)
             if not resolved():
-                for j,w in _checkpoints(primal,alpha,w,None,maxiter):
+                for j,w in _checkpoints(primal,alpha,w,None,maxiter,chunk=32):
                     stats["primal_switch_steps"] = j
                     evaluate_primal(w)
                     if resolved():
@@ -322,7 +333,7 @@ def adaptive_matrix_free_scores(operator,valid,y,y_valid,alphas,certificate,incu
                         if directional is None:
                             current = certificate.primal(coef,alpha)
                         else:
-                            current,_ = directional.evaluate(coef,alpha,False)
+                            current,_ = directional.evaluate(coef,alpha,False,incumbent=best)
                     except (CertificateUnavailable,FloatingPointError):
                         stats["unavailable"] += 1
                         return
@@ -334,8 +345,8 @@ def adaptive_matrix_free_scores(operator,valid,y,y_valid,alphas,certificate,incu
                 # a wide certificate for tiny alpha. Use it as a warm
                 # start for a bounded, independently certified refinement.
                 if directional is not None and not resolved():
-                    primal = _CenteredSystem(operator,y,dual=False)
-                    for j,coef in _checkpoints(primal,alpha,w,None,maxiter):
+                    primal = _CenteredSystem(cache,y,dual=False)
+                    for j,coef in _checkpoints(primal,alpha,w,None,maxiter,chunk=32):
                         stats["primal_certificate_refinement_steps"] = j
                         verify_primal(coef)
                         if resolved():
@@ -354,22 +365,28 @@ def adaptive_matrix_free_scores(operator,valid,y,y_valid,alphas,certificate,incu
         yield alpha,score,bound,stats
 
 
-def adaptive_matrix_free_refit(operator,y,alpha,*,steps=96,seed=17,threads=1,maxiter=1500):
+def adaptive_matrix_free_refit(operator,y,alpha,*,steps=96,seed=17,threads=1,maxiter=1500,cache_bytes=None):
     """Polish the selected full-data model, with an independent normal check."""
-    system = _CenteredSystem(operator,y)
+    cache = make_partial_csr(operator,_CACHE_BYTES if cache_bytes is None else cache_bytes)
+    system = _CenteredSystem(cache,y)
+    reference = _CenteredSystem(operator,y,dual=False)
     x,k = _proposals(system,(alpha,),steps)
     basis = _basis(system,seed,threads)
-    rhs = system.adjoint(system.yc)
+    rhs = reference.rhs
     tolerance = 1e-7*max(1.,np.linalg.norm(rhs))
     for iteration,proposal in chain(((0,x[0]),),_checkpoints(system,alpha,x[0],basis,maxiter)):
-        w,b = system.coefficients(proposal)
+        # Map the chosen iterate back using the original table, not the
+        # proposal cache, and reconstruct its reference intercept.
+        w = reference.adjoint(proposal) if system.dual else proposal
+        b = reference.ymean-float(reference.mean@w)
         # Composed centered operations, independent of the fused normal loop.
-        residual = float(np.linalg.norm(system.adjoint(system.forward(w))+alpha*w-rhs))
+        residual = float(np.linalg.norm(reference.adjoint(reference.forward(w))+alpha*w-rhs))
         if (np.isfinite(w).all() and np.isfinite(b) and np.isfinite(residual)
                 and np.isfinite(tolerance) and residual<=tolerance):
             return w,b,{"solver":"adaptive_matrix_free_refit","dual":system.dual,
                         "krylov_steps":k,"refinement_steps":iteration,
                         "preconditioner_rank":0 if basis is None else len(basis[1]),
-                        "normal_residual":residual}
+                        "normal_residual":residual,"cached_rows":cache.cached_rows,
+                        "partial_csr_bytes":cache.cache_bytes}
     w,b,stats = next(matrix_free_ridge_path(operator,y,(alpha,),steps))
     return w,b,{**stats,"adaptive_refit_fallback":True}

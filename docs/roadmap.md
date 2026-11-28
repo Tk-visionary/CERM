@@ -37,7 +37,8 @@ scope of these implementations.
 
 1. Qualify adaptive matrix-free convergence and pre-refinement certificates
    across larger, heterogeneous full architecture grids. Reduce small-shift
-   refinement and landmark memory; compare Partial CSR and hierarchical
+   refinement and landmark memory; qualify the bounded Partial CSR proposal
+   cache and owned-Gram solves on larger grids, and compare hierarchical
    preconditioners under explicit memory/time budgets.
 2. Reduce interpolation and adaptive-gate fit costs without using external
    test labels for model selection; extend independent validation.

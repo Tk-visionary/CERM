@@ -262,8 +262,8 @@ default is changed.
 For the centered training design D, let c be the centered response and
 V = B - 1 mu^T the validation design centered by the training mean mu.
 The smaller system is selected: the primal shifted normal equation
-when p <= n, otherwise the dual shifted Gram equation. Neither the
-large design nor its complete Gram is materialized by this solver.
+when p <= n, otherwise the dual shifted Gram equation. The large design and complete Gram are not materialized without
+a bounded proposal-cache allowance.
 The dual proposal x maps to w = D^T x. Its residual r_d satisfies
 the exact-arithmetic bound
 
@@ -288,7 +288,9 @@ for d as v, rather than treating an approximate residual as exact.
 All relevant dots, centering corrections, norms, numerator and positive
 denominator are enclosed using the existing outward binary64 verifier.
 The lower bound is intersected with the ordinary centered residual
-interval; contradictory intervals abort the attempted selection.
+interval; contradictory intervals abort the attempted selection. When the ordinary outward lower endpoint already strictly
+exceeds the incumbent upper endpoint, the additional directional adjoint
+calculation is unnecessary and is skipped.
 
 The shared, unpreconditioned Krylov projection provides proposals across
 all positive shifts. Candidate refinement starts with larger alpha.
@@ -301,7 +303,8 @@ iterates are untrusted, and only a fresh outward interval can authorize
 elimination. Standard preconditioning is applied after the shared path,
 not assumed to preserve shift invariance.
 
-Every 16 iterations, or at an earlier stopping checkpoint, the solver
+Every 32 selection refinement iterations, or at an earlier stopping
+checkpoint, the solver
 intersects the candidate's score interval with its previous interval.
 A candidate is excluded only if its lower endpoint strictly exceeds
 an already available upper endpoint. A small interval width is a
@@ -340,6 +343,43 @@ nearly tied candidates, unsupported arithmetic, and difficult spectra
 may substantially increase the runtime. These modes remain private
 research implementations; broad large-grid and platform qualification
 are outstanding.
+
+## Bounded proposal cache and owned dense primal solves
+
+The adaptive matrix-free implementation can retain a row-prefix CSR cache
+with a 2 MiB default internal payload budget. It counts the packed local
+support products before allocating, expands only the selected prefix in
+row chunks, and stores float64 coefficients, int32 column indices and
+int32 row offsets. The prefix may cover every row if the complete CSR
+fits the allowance. Remaining rows share views of the original packed
+basis rather than duplicating it. Forward, adjoint and normal products
+combine the cached and implicit contributions. The cache is used for
+numerical proposals only: independently verified bounds still operate
+on the original local supports, so changes in product rounding and
+accumulation order cannot authorize elimination. Allocation failures,
+unavailable native operators or an insufficient cache budget use the
+uncached operator. The final refit also reconstructs the coefficients
+and intercept and checks the actual normal residual with the original
+operator, not the cached arithmetic.
+
+The recorded `cached_rows` and `partial_csr_bytes` describe retained
+row count and cache payload, including allocated capacity. The budget
+does not include the original local basis, temporary expansion arrays,
+Krylov vectors, the landmark factor, Python object overhead, library
+workspaces or process RSS. The landmark preconditioner reuses the
+original packed basis and copies only its selected landmark rows.
+
+For the adaptive search's dense primal candidates with at least 384
+coefficients, an owned Fortran-order centered Gram is assembled in
+bounded column panels. A single shift uses in-place Cholesky; multiple
+shifts reuse a symmetric tridiagonal reduction, applying stored
+Householder reflectors without building an explicit orthogonal matrix.
+The original sparse design independently checks the actual normal
+residual. The existing dense solver is the fallback if the owned solve
+fails. This reduces dense-array duplication; it does not guarantee
+a fixed process memory bound or bitwise equality of numerical proposals.
+The existing dense dimension threshold and full candidate grid are
+unchanged.
 
 ## CPU-dispatched SIMD
 

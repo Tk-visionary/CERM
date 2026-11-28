@@ -140,13 +140,82 @@ def _center_cross_kernel(K, train_means):
     return K - K.mean(axis=1, keepdims=True) - train_means[None, :] + train_means.mean()
 
 
-def _ridge_path(A, y, alphas, *, cholesky_only=False):
+def _owned_centered_gram(A,mean,block_bytes=1024**2):
+    """Build one owned Fortran-order Gram in bounded column panels."""
+    n,p = A.shape
+    G = np.empty((p,p),dtype=np.float64,order="F")
+    width = max(1,min(p,block_bytes//(8*max(1,p))))
+    columns = A.tocsc()
+    transpose = columns.T.tocsr()
+    for start in range(0,p,width):
+        stop = min(start+width,p)
+        panel = (transpose@columns[:,start:stop]).toarray()
+        correction = np.outer(mean,mean[start:stop])
+        correction *= n
+        panel -= correction
+        G[:,start:stop] = panel
+    return G
+
+
+def _owned_primal_path(A,yc,mean,alphas):
+    """Consume a single Gram; check solves using original sparse products.
+
+    LAPACK may allocate its own workspace. We do not keep a second dense
+    reference Gram while reducing or factoring the owned matrix.
+    """
+    if not alphas or any(not np.isfinite(a) or a<=0. for a in alphas):
+        raise ValueError("ridge alpha must be finite and positive")
+    rhs = np.asarray(A.T@yc).ravel()
+    G = _owned_centered_gram(A,mean)
+    p = len(rhs)
+    if len(alphas)==1:
+        G.flat[::p+1] += alphas[0]
+        factor = linalg.cho_factor(G,lower=True,overwrite_a=True,check_finite=False)
+        results = [linalg.cho_solve(factor,rhs,check_finite=False)]
+    else:
+        lwork,info = linalg.lapack.dsytrd_lwork(p,lower=1)
+        if info!=0 or not np.isfinite(lwork):
+            raise linalg.LinAlgError("tridiagonal workspace query failed")
+        storage,diagonal,off,tau,info = linalg.lapack.dsytrd(
+            G,lower=1,overwrite_a=1,lwork=max(p,int(lwork)))
+        if info!=0:
+            raise linalg.LinAlgError("owned tridiagonal reduction failed")
+        transformed = _apply_reflectors(storage,tau,rhs)
+        band = np.zeros((2,p),dtype=np.float64)
+        band[1,:-1] = off
+        results = []
+        for alpha in alphas:
+            band[0] = diagonal+alpha
+            z = linalg.solveh_banded(band,transformed,lower=True,check_finite=False)
+            results.append(_apply_reflectors(storage,tau,z,reverse=True))
+    tolerance = 1e-8*max(1.,np.linalg.norm(rhs))
+    if not np.isfinite(tolerance):
+        raise linalg.LinAlgError("owned primal rhs norm overflow")
+    for alpha,coef in zip(alphas,results):
+        e = np.asarray(A@coef).ravel()-mean@coef-yc
+        residual = np.asarray(A.T@e).ravel()-mean*e.sum()+alpha*coef
+        if (not np.isfinite(coef).all() or not np.isfinite(residual).all()
+                or np.linalg.norm(residual)>tolerance):
+            raise linalg.LinAlgError("owned primal solve failed normal residual check")
+    return results
+
+
+def _ridge_path(A, y, alphas, *, cholesky_only=False, owned_gram=False):
     """Exact centered ridge in the smaller bounded dense coordinate space."""
     n, p = A.shape
     ymean = float(np.mean(y))
     yc = y - ymean
     if p <= n and p <= _DENSE_SYSTEM_LIMIT:
         mean = np.asarray(A.mean(axis=0)).ravel()
+        if owned_gram and p>=384:
+            try:
+                solutions = _owned_primal_path(A,yc,mean,tuple(alphas))
+            except (linalg.LinAlgError,ValueError,FloatingPointError):
+                pass
+            else:
+                for coef in solutions:
+                    yield coef,ymean-float(mean@coef)
+                return
         gram = (A.T @ A).toarray() - n * np.outer(mean, mean)
         rhs = np.asarray(A.T @ yc).ravel()
         for coef in _positive_definite_path(gram, rhs, alphas, cholesky_only=cholesky_only):
@@ -553,7 +622,8 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                 cert = (_make_certificate(left,right,order,y_train,y_valid,self.screening_diagnostics_)
                         if certified else None)
                 for alpha, (coef, intercept) in zip(
-                    _ALPHAS, _ridge_path(A,y_train,_ALPHAS,cholesky_only=cholesky_only)
+                    _ALPHAS, _ridge_path(A,y_train,_ALPHAS,cholesky_only=cholesky_only,
+                                        owned_gram=adaptive_large)
                 ):
                     rmse = float(np.sqrt(np.mean((B @ coef + intercept - y_valid)**2)))
                     rows.append((rmse, A.shape[1], knots, degree, order, alpha))
@@ -765,6 +835,7 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
         width = list(_table_widths(parts,order))[-1]
         self.matrix_free_refit_ = (self.large_solver in ("matrix_free","adaptive_matrix_free") and
                                    min(len(X),width)>_DENSE_SYSTEM_LIMIT)
+
         if self.matrix_free_refit_:
             op = TensorTableOperator(parts,order,native=self.kernel_backend=="native")
             if adaptive_large:
@@ -818,7 +889,7 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                         pass
                 else:
                     A = self.design_.transform(X)
-                self.coef_,self.intercept_ = next(_ridge_path(A,y,(alpha,)))
+                self.coef_,self.intercept_ = next(_ridge_path(A,y,(alpha,),owned_gram=adaptive_large))
         return self
 
     def _adaptive_full_fallback(self,X,y):
