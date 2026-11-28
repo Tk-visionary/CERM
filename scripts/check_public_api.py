@@ -25,6 +25,7 @@ from cerm import (  # noqa: E402
     CERMRidgeRegressor,
 )
 from cerm._version import __version__  # noqa: E402
+from check_api_contract import check as check_api_contract  # noqa: E402
 
 
 ESTIMATORS = {
@@ -144,6 +145,7 @@ def check_release_metadata() -> None:
 
 def main() -> None:
     check_parameter_inventory()
+    check_api_contract()
     check_release_metadata()
     print(
         "public API checks passed: "

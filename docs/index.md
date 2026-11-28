@@ -17,10 +17,13 @@ prediction = model.predict(X_test)
 
 - [Getting started](getting_started.md): first model, DataFrames, regression, inspection, persistence.
 - [API reference](api_reference.md): estimators, methods, fitted attributes, inspection helpers.
+- [Public API contract](public_api_contract.md): checked signatures and member descriptions.
 - [Parameters](parameters.md): recommended semantic controls and the full compatibility surface.
 - [Task support](tasks.md): classification, regression, multiclass, multilabel, and generalized objectives.
 - [Advanced usage](advanced_usage.md): optimization, compilation, export, and advanced controls.
 - [Architecture](architecture.md): semantic learning, prediction optimization, and backend lowering.
+- [Model equations and algorithms](model_algorithms.md): model objectives and fitting steps.
+- [Mathematical guarantees](guarantees.md): assumptions, certificates, fallbacks and limitations.
 - [Private interpolation notes](interpolation.md): internal research algorithms, not a public API.
 - [Limitations](limitations.md): unsupported data and deployment boundaries.
 - [API stability](api_stability.md): public/private and experimental API expectations.

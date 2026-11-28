@@ -4,6 +4,8 @@ This page describes the user-facing Python surface at a practical level. CERM
 follows scikit-learn estimator conventions: constructor arguments describe
 configuration, `fit` learns state, and learned public attributes end in `_`.
 Everything under `cerm._internal` and `cerm._compat` is private.
+For all exported classes, functions and their checked signatures, see the
+[public API contract inventory](public_api_contract.md).
 
 ## Parameter-layer helpers
 
@@ -33,7 +35,7 @@ earlier convenience-oriented parameter view.
 
 ```python
 from cerm import CERMClassifier
-model = CERMClassifier().fit(X, y)
+classifier = CERMClassifier().fit(X, y)
 ```
 
 Use for binary or multiclass classification. Binary classification uses one CERM
@@ -45,11 +47,14 @@ Common methods include `fit`, `predict`, `predict_proba`, `decision_function`,
 
 ### `CERMRegressor`
 
+Use continuous regression targets (`X_reg`, `y_reg`), not the classification
+labels in the preceding example.
+
 ```python
 from cerm import CERMRegressor
 
-model = CERMRegressor().fit(X, y, sample_weight=weights)
-prediction = model.predict(X_test)
+model = CERMRegressor().fit(X_reg, y_reg, sample_weight=weights)
+prediction = model.predict(X_reg_test)
 ```
 
 `CERMRegressor` is the ordinary regression estimator and now uses fused residual
@@ -105,7 +110,7 @@ estimator.
 ```python
 from cerm import CERMRidgeRegressor
 
-legacy = CERMRidgeRegressor().fit(X, y)
+legacy = CERMRidgeRegressor().fit(X_reg, y_reg)
 ```
 
 `CERMRidgeRegressor` preserves the former `CERMRegressor` finite-state Ridge

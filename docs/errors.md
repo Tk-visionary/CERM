@@ -40,6 +40,7 @@ non-default `max_bins=8` requests eight:
 ```python
 from cerm import CERMClassifier, get_tunable_params
 
+# docs-test: raises CERMParameterError
 conflicting = CERMClassifier(state_detail="coarse", max_bins=8)
 get_tunable_params(conflicting)  # raises CERMParameterError
 ```
