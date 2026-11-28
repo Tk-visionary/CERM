@@ -16,6 +16,7 @@ from .cerm_interpolated_krylov import (
     shared_shifted_krylov, shared_inverse_shifted_path, dual_rmse_interval, validation_row_rms,
 )
 from .cerm_interpolated_certificate import CertificateUnavailable, CertifiedRidgeBounds, CertifiedGramBounds
+from .cerm_interpolated_adaptive import adaptive_matrix_free_scores, adaptive_matrix_free_refit
 from .cerm_interpolated_operator import (
     TensorTableOperator, native_kernel_orders, matrix_free_ridge_path,
 )
@@ -484,8 +485,11 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
             raise ValueError("unknown interpolated solver")
         if self.kernel_backend not in ("numpy","native"):
             raise ValueError("kernel_backend must be numpy or native")
-        if self.large_solver not in ("lsqr","matrix_free"):
-            raise ValueError("large_solver must be lsqr or matrix_free")
+        if self.large_solver not in ("lsqr","matrix_free","adaptive_matrix_free"):
+            raise ValueError("unknown large_solver")
+        adaptive_large = self.large_solver=="adaptive_matrix_free"
+        if adaptive_large and self.solver not in ("certified","certified_fast","certified_fast_krylov"):
+            raise ValueError("adaptive_matrix_free requires a certified solver")
         if (not isinstance(self.krylov_steps,(int,np.integer)) or
                 not 1 <= self.krylov_steps <= 256 or
                 not isinstance(self.native_threads,(int,np.integer)) or
@@ -509,9 +513,12 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
             "certified_excluded_after_solve":0,"duplicate_residual_checks_avoided":0,
             "proposal_refinements":0,"fallback_full_grid":False,
             "matrix_free_certified_intervals":0,"matrix_free_certified_pruned":0,
+            "adaptive_groups":0,"adaptive_refinement_steps":0,"adaptive_fallbacks":0,
+            "adaptive_pruned_before_fallback":0,
         }
         self.certificate_bounds_ = {}
         self.refit_certificate_ = None
+        self.adaptive_attempt_ = None
         fast_certified = self.solver in ("certified_fast","certified_fast_krylov")
         cholesky_only = self.solver=="cholesky" or fast_certified
         certified = self.solver in ("certified","certified_fast","certified_fast_krylov")
@@ -531,7 +538,7 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
             widths = list(_table_widths(left, last_order))
             if n <= _DENSE_SYSTEM_LIMIT:
                 primal_orders = sum(width <= n for width in widths)
-            elif self.large_solver == "matrix_free":
+            elif self.large_solver in ("matrix_free","adaptive_matrix_free"):
                 primal_orders = sum(width <= _DENSE_SYSTEM_LIMIT for width in widths)
             else:
                 primal_orders = last_order
@@ -573,6 +580,37 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                         train_operator=Aop if Aop.core is not None else None,
                         valid_operator=Bop if Bop.core is not None else None)
                         if certified else None)
+                    if adaptive_large:
+                        self.screening_diagnostics_["adaptive_groups"] += 1
+                        try:
+                            results = list(adaptive_matrix_free_scores(
+                                Aop,Bop,y_train,y_valid,_ALPHAS,cert,incumbent_upper,
+                                steps=self.krylov_steps,seed=self.random_state,
+                                threads=self.native_threads))
+                        except CertificateUnavailable:
+                            # Contradictory intervals are not trusted, even
+                            # if earlier candidates had separated. Discard
+                            # the entire attempted selection and refit.
+                            return self._adaptive_full_fallback(X,y)
+                        for alpha,score,bound,diagnostic in results:
+                            self.matrix_free_diagnostics_.append({**diagnostic,"backend":Aop.backend})
+                            stats = self.screening_diagnostics_
+                            stats["adaptive_refinement_steps"] += diagnostic["refinement_steps"]
+                            stats["adaptive_fallbacks"] += int(diagnostic["fallback"])
+                            stats["certified_intervals"] += diagnostic["certificates"]
+                            stats["matrix_free_certified_intervals"] += diagnostic["certificates"]
+                            stats["certificate_unavailable"] += diagnostic["unavailable"]
+                            stats["intervals"] += 1
+                            self.certificate_bounds_[knots,degree,order,alpha] = bound
+                            incumbent_upper = min(incumbent_upper,bound[1])
+                            if score is None:
+                                stats["screened"] += 1
+                                stats["certified_pruned"] += 1
+                                stats["matrix_free_certified_pruned"] += 1
+                                stats["adaptive_pruned_before_fallback"] += int(not diagnostic["fallback"])
+                            else:
+                                rows.append((score,widths[order-1],knots,degree,order,alpha))
+                        continue
                     proposals = {}
 
                     def matrix_screen(alpha,coef):
@@ -678,6 +716,9 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
         self.selection_evaluations_ = len(rows)
         self.full_search_evaluations_ = sum(map(len, grid.values())) * len(_ALPHAS)
         best = min(rows)
+        if adaptive_large and self.screening_diagnostics_["adaptive_groups"]:
+            best = min(rows,key=lambda row:(self.certificate_bounds_.get(
+                row[2:],(0.,np.inf))[1],row))
         _, _, knots, degree, order, alpha = best
         self.selection_ = best
         if certified:
@@ -690,6 +731,9 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                 and np.isfinite(upper) and upper<other_lower)
             self.screening_diagnostics_["winner_interval"] = self.certificate_bounds_.get(winner,(0.,np.inf))
             self.screening_diagnostics_["other_lower_bound"] = other_lower
+            if (adaptive_large and self.screening_diagnostics_["adaptive_groups"]
+                    and not self.screening_diagnostics_["winner_certified"]):
+                return self._adaptive_full_fallback(X,y)
             if (fast_certified and not self.screening_diagnostics_["winner_certified"]
                     and self.screening_diagnostics_["duplicate_residual_checks_avoided"]):
                 # If the exact winner is not separated, unchecked proposals
@@ -700,7 +744,8 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                 reference = InterpolatedStateRegressor(
                     random_state=self.random_state,max_order=self.max_order,
                     solver="direct",kernel_backend=self.kernel_backend,
-                    large_solver=self.large_solver,krylov_steps=self.krylov_steps,
+                    large_solver="matrix_free" if adaptive_large else self.large_solver,
+                    krylov_steps=self.krylov_steps,
                     native_threads=self.native_threads).fit(X,y)
                 diagnostics["fallback_full_grid"] = True
                 for name,value in vars(reference).items():
@@ -718,12 +763,17 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
         self.design_ = InterpolatedStateDesign(knots, degree, order).fit(X)
         parts = self.design_.feature_parts(X)
         width = list(_table_widths(parts,order))[-1]
-        self.matrix_free_refit_ = (self.large_solver=="matrix_free" and
+        self.matrix_free_refit_ = (self.large_solver in ("matrix_free","adaptive_matrix_free") and
                                    min(len(X),width)>_DENSE_SYSTEM_LIMIT)
         if self.matrix_free_refit_:
             op = TensorTableOperator(parts,order,native=self.kernel_backend=="native")
-            self.coef_,self.intercept_,diagnostic = next(
-                matrix_free_ridge_path(op,y,(alpha,),self.krylov_steps))
+            if adaptive_large:
+                self.coef_,self.intercept_,diagnostic = adaptive_matrix_free_refit(
+                    op,y,alpha,steps=self.krylov_steps,seed=self.random_state,
+                    threads=self.native_threads)
+            else:
+                self.coef_,self.intercept_,diagnostic = next(
+                    matrix_free_ridge_path(op,y,(alpha,),self.krylov_steps))
             self.matrix_free_diagnostics_.append({**diagnostic,"backend":op.backend,"refit":True})
             if certified:
                 # Reuse the local-table proof with a one-row dummy validation
@@ -769,6 +819,22 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                 else:
                     A = self.design_.transform(X)
                 self.coef_,self.intercept_ = next(_ridge_path(A,y,(alpha,)))
+        return self
+
+    def _adaptive_full_fallback(self,X,y):
+        """Repeat the numerical full grid, without approximate selection."""
+        attempt = {"screening":dict(self.screening_diagnostics_),
+                   "bounds":dict(self.certificate_bounds_),
+                   "matrix_free":list(self.matrix_free_diagnostics_)}
+        reference = InterpolatedStateRegressor(
+            random_state=self.random_state,max_order=self.max_order,solver="direct",
+            kernel_backend=self.kernel_backend,large_solver="matrix_free",
+            krylov_steps=self.krylov_steps,native_threads=self.native_threads).fit(X,y)
+        for name,value in vars(reference).items():
+            if name.endswith("_"):
+                setattr(self,name,value)
+        self.adaptive_attempt_ = attempt
+        self.screening_diagnostics_["fallback_full_grid"] = True
         return self
 
     def predict(self, X):

@@ -249,6 +249,98 @@ Unsupported arithmetic environments or coefficient/weight exponent
 budgets yield unavailable bounds and no pruning. The upstream spline
 evaluation remains outside the proof.
 
+## Adaptive certified matrix-free search
+
+The private interpolated estimator additionally accepts
+`large_solver="adaptive_matrix_free"` with one of the certified solver
+modes. The existing dense limit and candidate grid are unchanged; this
+option only replaces the large matrix-free path. For example, the
+research configuration uses `solver="certified_fast"`,
+`kernel_backend="native"`, and `krylov_steps=96`. No public estimator
+default is changed.
+
+For the centered training design D, let c be the centered response and
+V = B - 1 mu^T the validation design centered by the training mean mu.
+The smaller system is selected: the primal shifted normal equation
+when p <= n, otherwise the dual shifted Gram equation. Neither the
+large design nor its complete Gram is materialized by this solver.
+The dual proposal x maps to w = D^T x. Its residual r_d satisfies
+the exact-arithmetic bound
+
+    ||w-w*|| <= ||r_d||/(2 sqrt(alpha)).
+
+The primal residual bound remains ||r_p||/alpha. The validation RMS
+row norm is bounded by both the earlier triangle estimate and the
+centered trace identity
+
+    mean_i ||B_i-mu||^2
+      = mean_i ||B_i||^2 - 2 mean_i B_i^T mu + ||mu||^2.
+
+For a proposal with validation residual d and coefficient error at most
+epsilon, any nonzero represented direction v gives
+
+    RMSE(w*) >= max(0, (v^T d - ||V^T v|| epsilon) /
+                       (sqrt(m) ||v||)).
+
+This follows from Cauchy-Schwarz, the adjoint identity and the coefficient
+error bound. The algorithm uses a represented midpoint of the interval
+for d as v, rather than treating an approximate residual as exact.
+All relevant dots, centering corrections, norms, numerator and positive
+denominator are enclosed using the existing outward binary64 verifier.
+The lower bound is intersected with the ordinary centered residual
+interval; contradictory intervals abort the attempted selection.
+
+The shared, unpreconditioned Krylov projection provides proposals across
+all positive shifts. Candidate refinement starts with larger alpha.
+For a dual system, a small deterministic landmark kernel supplies a
+Nyström spectral preconditioner; the rank is capped at 128 and reduced
+using a 32 MiB conservative tall-array allowance. This allowance is
+not a bound on peak RSS or library workspaces. Primal refinement uses
+a diagonal preconditioner. Approximate spectral decompositions and PCG
+iterates are untrusted, and only a fresh outward interval can authorize
+elimination. Standard preconditioning is applied after the shared path,
+not assumed to preserve shift invariance.
+
+Every 16 iterations, or at an earlier stopping checkpoint, the solver
+intersects the candidate's score interval with its previous interval.
+A candidate is excluded only if its lower endpoint strictly exceeds
+an already available upper endpoint. A small interval width is a
+heuristic for ending refinement, not a winner certificate. After a
+bounded dual refinement, a difficult shift may switch to primal PCG
+using the latest mapped coefficients; unavailable or unresolved
+certificates take the legacy residual-checked CG/LSQR route, whose
+proposal is also independently certified when possible.
+
+If any adaptive group was used, the complete finite grid must contain
+a strictly separated winner (smallest finite upper endpoint strictly
+below every other lower endpoint). Approximate survivor scores do not
+decide an unresolved comparison. On overlap, missing certificates or
+contradictory adaptive enclosures, the estimator repeats the numerical
+grid with the ordinary direct/Matrix-free path and reports
+`fallback_full_grid`. The attempted intervals and counters remain in
+`adaptive_attempt_`. The fallback can be slower and is not reported as
+a certified winner. In a successful adaptive search, selection rows
+can hold approximate validation scores; the exact represented score
+is enclosed in `certificate_bounds_`.
+
+Final full-data refit is separate from selection. A selected large
+model is polished by the same implicit system, checking the actual
+composed primal normal residual, with the legacy solver as fallback.
+A separate `refit_certificate_` is attempted under the original local
+table budgets. Selection certification is not a certificate of the
+upstream spline calculations, external predictive risk, or final refit.
+
+Diagnostics distinguish adaptive groups, checkpoint intervals,
+`adaptive_refinement_steps`, `adaptive_fallbacks`, and
+`adaptive_pruned_before_fallback`. The last counter means that a
+candidate avoids the legacy refinement, not that it avoided all PCG
+iterations. Landmark storage and dense primal candidates can make peak
+RSS larger than an explicit sparse baseline. Small regularization,
+nearly tied candidates, unsupported arithmetic, and difficult spectra
+may substantially increase the runtime. These modes remain private
+research implementations; broad large-grid and platform qualification
+are outstanding.
+
 ## CPU-dispatched SIMD
 
 On GCC/Clang x86 builds, isolated AVX2 target functions accelerate the

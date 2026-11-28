@@ -466,3 +466,141 @@ def test_missing_simd_symbols_keep_scalar_native_paths(monkeypatch):
     np.testing.assert_array_equal(expected,actual)
     for a,b in zip(ref,core.interpolated_dense_dot_abs(actual[-1],x,simd=True)):
         np.testing.assert_array_equal(a,b)
+
+
+@pytest.mark.parametrize("order",[1,2,3])
+def test_directional_primal_dual_bounds_enclose_rational_optimum(order):
+    from cerm._internal.cerm_interpolated_adaptive import DirectionalRidgeBounds
+    from cerm._internal.cerm_interpolated_operator import TensorTableOperator
+
+    _native_required()
+    rng = np.random.default_rng(211)
+    for _ in range(3):
+        left = [sparse.csr_matrix(rng.integers(0,9,(6,2))/8.) for _ in range(3)]
+        right = [sparse.csr_matrix(rng.integers(0,9,(4,2))/8.) for _ in range(3)]
+        y,yv = rng.normal(size=6),rng.normal(size=4)
+        A,B = TensorTableOperator(left,order),TensorTableOperator(right,order)
+        cert = CertifiedRidgeBounds(left,right,order,y,yv,train_operator=A,valid_operator=B)
+        goal = DirectionalRidgeBounds(cert)
+        a,b = _exact_design(left,order),_exact_design(right,order)
+        for alpha in (.001,.01,.1,1.):
+            exact = _exact_rmse_squared(a,b,list(map(_f,y)),list(map(_f,yv)),_f(alpha))
+            for dual,size in ((False,A.shape[1]),(True,A.shape[0])):
+                x = rng.normal(size=size)
+                bound,_ = goal.evaluate(x,alpha,dual)
+                assert _f(bound[0])**2<=exact<=_f(bound[1])**2
+
+
+def test_adaptive_matrix_free_complete_grid(monkeypatch):
+    from cerm._internal import cerm_interpolated_regression as mod
+
+    _native_required()
+    rng = np.random.default_rng(61)
+    X = rng.uniform(-1,1,(150,2))
+    y = 4*X[:,0]*X[:,1]+.05*rng.normal(size=len(X))
+    reference = InterpolatedStateRegressor(max_order=2).fit(X,y)
+    monkeypatch.setattr(mod,"_DENSE_SYSTEM_LIMIT",20)
+    model = InterpolatedStateRegressor(
+        max_order=2,solver="certified_fast",large_solver="adaptive_matrix_free",
+        kernel_backend="native",krylov_steps=96).fit(X,y)
+    info = model.screening_diagnostics_
+    assert info["adaptive_groups"]>0
+    assert info["adaptive_pruned_before_fallback"]>0
+    assert info["winner_certified"]
+    assert not info["fallback_full_grid"]
+    assert len(model.certificate_bounds_)==model.full_search_evaluations_
+    assert model.selection_evaluations_+info["screened"]==model.full_search_evaluations_
+    assert model.selection_[2:]==reference.selection_[2:]
+    for score,_,knots,degree,order,alpha in reference.selection_rows_:
+        lo,hi = model.certificate_bounds_[knots,degree,order,alpha]
+        assert lo-1e-8<=score<=hi+1e-8
+    assert model.matrix_free_refit_ and model.refit_certificate_ is not None
+    np.testing.assert_allclose(model.predict(X),reference.predict(X),atol=2e-5,rtol=0)
+
+
+@pytest.mark.parametrize("unavailable",[False,True])
+def test_adaptive_unresolved_selection_repeats_full_grid(monkeypatch,unavailable):
+    from cerm._internal import cerm_interpolated_regression as mod
+
+    rng = np.random.default_rng(17)
+    X = rng.normal(size=(48,2))
+    y = np.ones(len(X)) if not unavailable else X[:,0]+.1*rng.normal(size=len(X))
+    monkeypatch.setattr(mod,"_DENSE_SYSTEM_LIMIT",12)
+    if unavailable:
+        monkeypatch.setattr(NativeTrainingCore,"interpolated_binary64_ok",lambda self:False)
+    else:
+        _native_required()
+    ref = InterpolatedStateRegressor(max_order=2,large_solver="matrix_free",
+                                      kernel_backend="native").fit(X,y)
+    m = InterpolatedStateRegressor(max_order=2,solver="certified",
+        large_solver="adaptive_matrix_free",kernel_backend="native",krylov_steps=16).fit(X,y)
+    assert m.screening_diagnostics_["fallback_full_grid"]
+    assert not m.screening_diagnostics_["winner_certified"]
+    assert m.adaptive_attempt_ is not None
+    assert m.selection_evaluations_==m.full_search_evaluations_
+    assert m.selection_[2:]==ref.selection_[2:]
+    np.testing.assert_allclose(m.predict(X),ref.predict(X),atol=1e-8,rtol=0)
+
+
+def test_adaptive_requires_certified_solver():
+    X = np.arange(120.).reshape(60,2)
+    with pytest.raises(ValueError,match="requires a certified solver"):
+        InterpolatedStateRegressor(large_solver="adaptive_matrix_free").fit(X,X[:,0])
+
+
+def test_adaptive_mode_small_dense_tie_does_not_require_adaptive_group():
+    _native_required()
+    rng = np.random.default_rng(19)
+    X = rng.normal(size=(70,3))
+    y = np.ones(len(X))
+    m = InterpolatedStateRegressor(solver="certified_fast",kernel_backend="native",
+                                  large_solver="adaptive_matrix_free").fit(X,y)
+    assert not m.screening_diagnostics_["winner_certified"]
+    assert m.screening_diagnostics_["fallback_full_grid"]
+    np.testing.assert_allclose(m.predict(X),y,atol=1e-12,rtol=0)
+
+
+def test_adaptive_contradiction_discards_attempt(monkeypatch):
+    from cerm._internal import cerm_interpolated_regression as mod
+
+    rng = np.random.default_rng(18)
+    X = rng.normal(size=(50,2))
+    y = X[:,0]*X[:,1]+.05*rng.normal(size=len(X))
+    monkeypatch.setattr(mod,"_DENSE_SYSTEM_LIMIT",12)
+
+    def contradictory(*args,**kwargs):
+        raise CertificateUnavailable("contradictory test bounds")
+
+    monkeypatch.setattr(mod,"adaptive_matrix_free_scores",contradictory)
+    model = InterpolatedStateRegressor(
+        solver="certified",large_solver="adaptive_matrix_free",
+        kernel_backend="native",max_order=2).fit(X,y)
+    assert model.screening_diagnostics_["fallback_full_grid"]
+    assert not model.screening_diagnostics_["winner_certified"]
+    assert model.adaptive_attempt_["screening"]["adaptive_groups"]>0
+    assert model.selection_evaluations_==model.full_search_evaluations_
+
+
+def test_adaptive_refit_matches_direct_ridge_and_checks_actual_residual():
+    from cerm._internal.cerm_interpolated_adaptive import adaptive_matrix_free_refit
+    from cerm._internal.cerm_interpolated_operator import TensorTableOperator
+    from cerm._internal.cerm_interpolated_regression import InterpolatedStateDesign
+
+    _native_required()
+    rng = np.random.default_rng(109)
+    X = rng.uniform(-1,1,(120,4))
+    y = rng.normal(size=len(X))
+    d = InterpolatedStateDesign(5,3,2).fit(X)
+    parts = d.feature_parts(X)
+    A = d.transform(X)
+    op = TensorTableOperator(parts,2)
+    w,b,stats = adaptive_matrix_free_refit(op,y,.01,steps=48)
+    dense = A.toarray()
+    D = dense-dense.mean(axis=0)
+    exact = D.T@np.linalg.solve(D@D.T+.01*np.eye(len(y)),y-y.mean())
+    np.testing.assert_allclose(w,exact,atol=2e-5,rtol=0)
+    np.testing.assert_allclose(op@w+b,dense@exact+y.mean()-dense.mean(axis=0)@exact,
+                               atol=2e-5,rtol=0)
+    r = D.T@(D@w-(y-y.mean()))+.01*w
+    assert np.linalg.norm(r)<=1e-7*max(1.,np.linalg.norm(D.T@(y-y.mean())))
+    assert np.isfinite(stats["normal_residual"])
