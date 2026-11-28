@@ -220,8 +220,10 @@ The internal `InterpolatedStateRegressor` prototype explores a continuous
 extension of finite-state tables: nonnegative spline basis weights sum to
 one on each feature, and low-order tensor products interpolate interaction
 tables. Training-only validation chooses the knot resolution, spline degree,
-interaction order and ridge penalty. Full validation of every architecture
-and all four ridge penalties remains the only selection policy.
+interaction order and ridge penalty. Full validation of every architecture and all four ridge penalties is the
+default selection policy. Optional residual-bounded screening can exclude
+candidates only when their lower score bound is strictly above an incumbent
+upper bound.
 
 The optimized training path shares fitted univariate spline bases and
 lower-order tensor blocks. It chooses the smaller centered primal or dual
@@ -248,3 +250,66 @@ order, and does not expose sample weights or native inference. Further cost,
 calibration, external quality and deployment validation is required. Research
 benchmark scripts and raw results stay outside the package repository in
 accordance with the benchmark policy.
+
+
+### Experimental shifted and matrix-free solvers
+
+The internal interpolated estimator accepts `solver="direct"` (default),
+`"krylov"`, and `"inverse_krylov"`. A shared Lanczos basis covers all
+positive diagonal shifts. For the inverse variant, one Cholesky factorization
+of G+sI is reused for the operator B=(G+sI)^(-1); the shifted systems become
+(I+(alpha-s)B)x=Bb. The shift is the geometric mean of the smallest and
+largest candidate penalties. Actual residuals, not only projected residuals,
+are measured. The small basis is reorthogonalized.
+
+For centered training design A and a dual iterate x, write
+r=b-(AA^T+alpha I)x. The error in the primal coefficient is bounded by
+
+```text
+||w - w*||_2 <= ||r||_2 / (2 sqrt(alpha)).
+```
+
+This follows from maximizing sigma/(sigma^2+alpha) over nonnegative singular
+values. Multiplying by the RMS centered validation-row norm bounds the change
+in validation RMSE. A second cross-Gram Frobenius bound may be tighter. Only
+strictly separated score intervals allow pruning. Ambiguous candidates,
+breakdown, and nonfinite bounds fall back to the direct solver. Primal
+incumbents use a corresponding alpha-strong-convexity residual bound.
+
+These are mathematical real-arithmetic certificates with conservative
+floating-point allowances in the implementation, not a fully verified
+directed-rounding certificate of spline evaluation, BLAS, or every hardware
+architecture. The default full grid remains the reference.
+
+`kernel_backend="native"` optionally uses a C++ packed local-spline kernel
+with symmetric train Gram evaluation and bounded row-parallel scheduling.
+`native_threads` controls the kernel thread count. It falls back to NumPy
+when the optional ABI extension is unavailable. No explicit architecture-
+specific SIMD implementation or guarantee of a speedup is claimed.
+
+For training partitions where both the row and coefficient dimensions
+exceed the dense limit, `large_solver="matrix_free"` avoids the maximal
+tensor matrix and dense normal/Gram matrices. Local support products supply
+forward and adjoint operations and, in native mode, a fused normal product
+using a single row's temporary coordinates and weights. A centered normal
+operator shares a bounded Krylov basis (32 MiB cap); preconditioned CG uses
+a diagonal computed from squared spline supports. LSQR on an implicit
+centered design is the final fallback. Actual normal residuals are checked
+and unacceptable solutions fail explicitly. The selected large model is
+refit and predicted through implicit table operations. The historical
+explicit sparse LSQR option remains available and may be considerably faster
+when the tensor matrix fits memory.
+
+### Research-only adaptive gate
+
+The internal `AdaptiveInterpolatedRegressor` compares ordinary CERM and
+the interpolated model on a separate training-side holdout; both candidate
+fits use the identical gate-training rows. Promotion requires both a minimum
+relative validation RMSE reduction and a positive paired squared-loss margin
+after subtracting a configurable multiple of its standard error. The chosen
+family is refit on the complete supplied training set. Small, constant-target
+or out-of-budget numeric inputs retain the ordinary estimator; interpolation
+solver failures also fall back. This is a conservative selection heuristic,
+not a distribution-free risk guarantee, and the additional fitting cost must
+be counted. No public estimator, serialized IR or default deployment behavior
+changes.

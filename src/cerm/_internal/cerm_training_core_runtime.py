@@ -283,6 +283,30 @@ class NativeTrainingCore:
             ]
             self._fused_codes.restype = ctypes.c_int
 
+        self._interpolated_kernel = getattr(self._library, "cerm_interpolated_kernel_f64", None)
+        if self._interpolated_kernel is not None:
+            self._interpolated_kernel.argtypes = [
+                int32_p, double_p, ctypes.c_int, int32_p, double_p, ctypes.c_int,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, double_p,
+            ]
+            self._interpolated_kernel.restype = ctypes.c_int
+        self._interpolated_table_mv = getattr(self._library, "cerm_interpolated_table_mv_f64", None)
+        if self._interpolated_table_mv is not None:
+            self._interpolated_table_mv.argtypes = [
+                int32_p, double_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                int32_p, int32_p, int32_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                double_p, double_p,
+            ]
+            self._interpolated_table_mv.restype = ctypes.c_int
+
+        self._interpolated_table_normal = getattr(self._library, "cerm_interpolated_table_normal_f64", None)
+        if self._interpolated_table_normal is not None:
+            self._interpolated_table_normal.argtypes = [
+                int32_p, double_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                int32_p, int32_p, int32_p, ctypes.c_int, ctypes.c_int, double_p, double_p,
+            ]
+            self._interpolated_table_normal.restype = ctypes.c_int
+
     @staticmethod
     def _ptr(array: np.ndarray, ctype):
         return array.ctypes.data_as(ctypes.POINTER(ctype))
@@ -944,6 +968,63 @@ class NativeTrainingCore:
         )
         self._check_status(status, "quotient_pair_gains")
         return candidate_offsets, full, gain_a, gain_b, flags
+
+    def interpolated_kernel(self, left, right, order, threads=1):
+        if self._interpolated_kernel is None:
+            raise TrainingCoreUnavailable("native core lacks interpolated kernel")
+        li, lv = left.indices, left.values
+        ri, rv = right.indices, right.values
+        nl, d, slots = li.shape
+        nr = ri.shape[0]
+        if ri.shape[1:] != (d, slots) or not np.array_equal(left.cards, right.cards):
+            raise ValueError("incompatible packed spline bases")
+        if not 1 <= order <= 3 or min(nl,nr) < 1:
+            raise ValueError("invalid kernel shape")
+        result = np.empty((order,nl,nr), dtype=np.float64)
+        ip, dp = ctypes.c_int32, ctypes.c_double
+        status = self._interpolated_kernel(
+            self._ptr(li,ip), self._ptr(lv,dp), nl,
+            self._ptr(ri,ip), self._ptr(rv,dp), nr, d, slots, order,
+            int(left is right), int(threads), self._ptr(result,dp),
+        )
+        self._check_status(status, "interpolated_kernel")
+        return result
+
+    def interpolated_table_mv(self, packed, blocks, offsets, vector, transpose=False):
+        if self._interpolated_table_mv is None:
+            raise TrainingCoreUnavailable("native core lacks interpolated table operator")
+        n,d,slots = packed.indices.shape
+        p = int(offsets[-1])
+        vector = np.ascontiguousarray(vector,dtype=np.float64)
+        if vector.shape != ((n,) if transpose else (p,)):
+            raise ValueError("interpolated table vector shape mismatch")
+        result = np.empty(p if transpose else n,dtype=np.float64)
+        ip,dp = ctypes.c_int32,ctypes.c_double
+        status = self._interpolated_table_mv(
+            self._ptr(packed.indices,ip), self._ptr(packed.values,dp), n,d,slots,
+            self._ptr(packed.cards,ip), self._ptr(blocks,ip), self._ptr(offsets,ip),
+            len(blocks),p,int(transpose),self._ptr(vector,dp),self._ptr(result,dp),
+        )
+        self._check_status(status,"interpolated_table_mv")
+        return result
+
+    def interpolated_table_normal(self, packed, blocks, offsets, vector):
+        if self._interpolated_table_normal is None:
+            raise TrainingCoreUnavailable("native core lacks fused interpolated normal operator")
+        n,d,slots = packed.indices.shape
+        p = int(offsets[-1])
+        vector = np.ascontiguousarray(vector,dtype=np.float64)
+        if vector.shape!=(p,):
+            raise ValueError("interpolated normal vector shape mismatch")
+        result = np.empty(p,dtype=np.float64)
+        ip,dp = ctypes.c_int32,ctypes.c_double
+        status = self._interpolated_table_normal(
+            self._ptr(packed.indices,ip),self._ptr(packed.values,dp),n,d,slots,
+            self._ptr(packed.cards,ip),self._ptr(blocks,ip),self._ptr(offsets,ip),
+            len(blocks),p,self._ptr(vector,dp),self._ptr(result,dp),
+        )
+        self._check_status(status,"interpolated_table_normal")
+        return result
 
     def _fused_codes_objective(self, design, target, basis, l2, weights):
         if self._fused_codes is None:

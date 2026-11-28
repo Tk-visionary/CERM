@@ -1697,3 +1697,188 @@ extern "C" CERM_EXPORT int cerm_fused_threshold_codes_f64(
     for(size_t k=0;k<params;++k) if(!std::isfinite(gradient[k])) return -6;
     return 0;
 }
+
+// Packed local spline supports: -1 marks an inactive slot. Each feature's
+// support is sorted; products use only intersecting state coordinates.
+extern "C" CERM_EXPORT int cerm_interpolated_kernel_f64(
+    const int32_t* li, const double* lv, int nl,
+    const int32_t* ri, const double* rv, int nr,
+    int d, int slots, int order, int symmetric, int n_threads, double* out) {
+    if (!li || !lv || !ri || !rv || !out || nl < 1 || nr < 1 || d < 1 ||
+        slots < 1 || order < 1 || order > 3 || (symmetric && nl != nr)) return -1;
+    const size_t stride = size_t(d)*slots;
+    const size_t plane = size_t(nl)*nr;
+    auto worker = [&](int begin, int end) {
+        for (int i=begin; i<end; ++i) {
+            for (int j=symmetric?i:0; j<nr; ++j) {
+                double e1=0., e2=0., e3=0.;
+                for (int f=0; f<d; ++f) {
+                    const size_t a0=size_t(i)*stride+size_t(f)*slots;
+                    const size_t b0=size_t(j)*stride+size_t(f)*slots;
+                    double g=0.;
+                    int a=0,b=0;
+                    while (a<slots && b<slots) {
+                        int ca=li[a0+a], cb=ri[b0+b];
+                        if (ca<0 || cb<0) break;
+                        if (ca==cb) { g+=lv[a0+a]*rv[b0+b]; ++a; ++b; }
+                        else if (ca<cb) ++a;
+                        else ++b;
+                    }
+                    if (order>=3) e3+=e2*g;
+                    if (order>=2) e2+=e1*g;
+                    e1+=g;
+                }
+                const size_t pos=size_t(i)*nr+j;
+                const size_t mirror=size_t(j)*nr+i;
+                out[pos]=e1;
+                if (symmetric) out[mirror]=e1;
+                if (order>=2) {
+                    out[plane+pos]=e1+e2;
+                    if (symmetric) out[plane+mirror]=e1+e2;
+                }
+                if (order>=3) {
+                    out[2*plane+pos]=e1+e2+.25*e3;
+                    if (symmetric) out[2*plane+mirror]=e1+e2+.25*e3;
+                }
+            }
+        }
+    };
+    // Upper triangular work is uneven; cyclic-ish small row ranges via
+    // balanced triangular boundaries.
+    const int nt=std::max(1,std::min(std::min(n_threads,nl),16));
+    std::vector<std::thread> threads;
+    int begin=0;
+    for(int t=1;t<=nt;++t) {
+        int end=t==nt?nl:(symmetric?int(nl*(1.-std::sqrt(1.-double(t)/nt))):nl*t/nt);
+        if(t==nt) worker(begin,end);
+        else if(end>begin) threads.emplace_back(worker,begin,end);
+        begin=end;
+    }
+    for(auto& thread:threads) thread.join();
+    return 0;
+}
+
+// Matrix-free table operator. Layout matches feature-major main tables,
+// lexicographic pair tables, then lexicographic triple tables.
+extern "C" CERM_EXPORT int cerm_interpolated_table_mv_f64(
+    const int32_t* indices, const double* values, int n, int d, int slots,
+    const int32_t* cards, const int32_t* blocks, const int32_t* offsets,
+    int nb, int p, int transpose, const double* input, double* output) {
+    if (!indices || !values || !cards || !blocks || !offsets || !input || !output ||
+        n<0 || d<1 || slots<1 || nb<1 || p<1 || offsets[0]!=0 || offsets[nb]!=p) return -1;
+    for(int f=0;f<d;++f) if(cards[f]<1) return -2;
+    for(int b=0;b<nb;++b) {
+        int f=blocks[3*b], g=blocks[3*b+1], h=blocks[3*b+2];
+        if(f<0 || f>=d || g>=d || h>=d || g< -1 || h< -1 || (g<0 && h>=0)) return -2;
+        int64_t width=int64_t(cards[f])*(g<0?1:cards[g])*(h<0?1:cards[h]);
+        if(int64_t(offsets[b+1])-offsets[b]!=width) return -2;
+    }
+    std::fill(output,output+(transpose?p:n),0.);
+    const size_t stride=size_t(d)*slots;
+    for(int i=0;i<n;++i) {
+        const size_t row=size_t(i)*stride;
+        for(int b=0;b<nb;++b) {
+            int f=blocks[3*b], g=blocks[3*b+1], h=blocks[3*b+2];
+            const size_t fa=row+size_t(f)*slots;
+            for(int a=0;a<slots && indices[fa+a]>=0;++a) {
+                int ia=indices[fa+a];
+                if(ia>=cards[f]) return -3;
+                double va=values[fa+a];
+                if(g<0) {
+                    int k=offsets[b]+ia;
+                    if(transpose) output[k]+=va*input[i]; else output[i]+=va*input[k];
+                    continue;
+                }
+                const size_t gb=row+size_t(g)*slots;
+                for(int c=0;c<slots && indices[gb+c]>=0;++c) {
+                    int ib=indices[gb+c];
+                    if(ib>=cards[g]) return -3;
+                    int ab=ia*cards[g]+ib;
+                    double vab=va*values[gb+c];
+                    if(h<0) {
+                        int k=offsets[b]+ab;
+                        if(transpose) output[k]+=vab*input[i]; else output[i]+=vab*input[k];
+                        continue;
+                    }
+                    const size_t hc=row+size_t(h)*slots;
+                    for(int z=0;z<slots && indices[hc+z]>=0;++z) {
+                        int ic=indices[hc+z];
+                        if(ic>=cards[h]) return -3;
+                        int k=offsets[b]+ab*cards[h]+ic;
+                        double v=.5*vab*values[hc+z];
+                        if(transpose) output[k]+=v*input[i]; else output[i]+=v*input[k];
+                    }
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+// Fused A^T A product: expand only one row's local support, compute its
+// scalar prediction, then scatter. No n-by-p design or Gram is constructed.
+extern "C" CERM_EXPORT int cerm_interpolated_table_normal_f64(
+    const int32_t* indices, const double* values, int n, int d, int slots,
+    const int32_t* cards, const int32_t* blocks, const int32_t* offsets,
+    int nb, int p, const double* input, double* output) {
+    if (!indices || !values || !cards || !blocks || !offsets || !input || !output ||
+        n<0 || d<1 || slots<1 || slots>32 || nb<1 || p<1 ||
+        offsets[0]!=0 || offsets[nb]!=p) return -1;
+    for(int f=0;f<d;++f) if(cards[f]<1) return -2;
+    size_t max_active=0;
+    for(int b=0;b<nb;++b) {
+        int f=blocks[3*b], g=blocks[3*b+1], h=blocks[3*b+2];
+        if(f<0 || f>=d || g>=d || h>=d || g< -1 || h< -1 || (g<0 && h>=0)) return -2;
+        const int64_t width=int64_t(cards[f])*(g<0?1:cards[g])*(h<0?1:cards[h]);
+        if(int64_t(offsets[b+1])-offsets[b]!=width) return -2;
+        max_active+=size_t(slots)*(g<0?1:slots)*(h<0?1:slots);
+    }
+    if(max_active>10000000) return -2;
+    std::vector<int32_t> coordinate(max_active);
+    std::vector<double> weight(max_active);
+    std::fill(output,output+p,0.);
+    const size_t stride=size_t(d)*slots;
+    for(int i=0;i<n;++i) {
+        const size_t row=size_t(i)*stride;
+        size_t active=0;
+        double prediction=0.;
+        auto add = [&](int k,double v) {
+            coordinate[active]=k;
+            weight[active]=v;
+            ++active;
+            prediction+=v*input[k];
+        };
+        for(int b=0;b<nb;++b) {
+            int f=blocks[3*b], g=blocks[3*b+1], h=blocks[3*b+2];
+            const size_t fa=row+size_t(f)*slots;
+            for(int a=0;a<slots && indices[fa+a]>=0;++a) {
+                int ia=indices[fa+a];
+                if(ia>=cards[f]) return -3;
+                const double va=values[fa+a];
+                if(g<0) {
+                    add(offsets[b]+ia,va);
+                    continue;
+                }
+                const size_t gb=row+size_t(g)*slots;
+                for(int c=0;c<slots && indices[gb+c]>=0;++c) {
+                    int ib=indices[gb+c];
+                    if(ib>=cards[g]) return -3;
+                    const int ab=ia*cards[g]+ib;
+                    const double vab=va*values[gb+c];
+                    if(h<0) {
+                        add(offsets[b]+ab,vab);
+                        continue;
+                    }
+                    const size_t hc=row+size_t(h)*slots;
+                    for(int z=0;z<slots && indices[hc+z]>=0;++z) {
+                        int ic=indices[hc+z];
+                        if(ic>=cards[h]) return -3;
+                        add(offsets[b]+ab*cards[h]+ic,.5*vab*values[hc+z]);
+                    }
+                }
+            }
+        }
+        for(size_t k=0;k<active;++k) output[coordinate[k]]+=weight[k]*prediction;
+    }
+    return 0;
+}
