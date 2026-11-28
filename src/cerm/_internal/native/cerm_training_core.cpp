@@ -12,11 +12,34 @@
 #include <thread>
 #include <vector>
 
+// Compile explicit AVX2 only in isolated target functions. The rest of
+// the shared library retains the baseline ISA; non-x86 / unsupported
+// compilers and CPUs retain the scalar path.
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER)
+#include <immintrin.h>
+#define CERM_INTERP_AVX2 1
+#define CERM_TARGET_AVX2 __attribute__((target("avx2")))
+#else
+#define CERM_INTERP_AVX2 0
+#endif
+
+static bool interpolated_has_avx2() {
+#if CERM_INTERP_AVX2
+    return __builtin_cpu_supports("avx2");
+#else
+    return false;
+#endif
+}
+
 #if defined(_WIN32)
 #define CERM_EXPORT __declspec(dllexport)
 #else
 #define CERM_EXPORT __attribute__((visibility("default")))
 #endif
+
+extern "C" CERM_EXPORT int cerm_interpolated_simd_lanes() {
+    return interpolated_has_avx2()?4:1;
+}
 
 extern "C" CERM_EXPORT int cerm_training_core_abi_version() { return 2; }
 
@@ -1764,14 +1787,43 @@ extern "C" CERM_EXPORT int cerm_interpolated_kernel_f64(
 
 extern "C" CERM_EXPORT int cerm_interpolated_binary64_ok();
 
+static void interpolated_recurrence_scalar(double* e1,double* e2,double* e3,
+                                           const double* g,int start,int nr,int order) {
+    if(order>=3) for(int j=start;j<nr;++j) e3[j]+=e2[j]*g[j];
+    if(order>=2) for(int j=start;j<nr;++j) e2[j]+=e1[j]*g[j];
+    for(int j=start;j<nr;++j) e1[j]+=g[j];
+}
+
+#if CERM_INTERP_AVX2
+CERM_TARGET_AVX2
+static void interpolated_recurrence_avx2(double* e1,double* e2,double* e3,
+                                         const double* g,int start,int nr,int order) {
+    int j=start;
+    for(;j<=nr-4;j+=4) {
+        const __m256d z=_mm256_loadu_pd(g+j);
+        const __m256d a=_mm256_loadu_pd(e1+j);
+        if(order>=2) {
+            const __m256d b=_mm256_loadu_pd(e2+j);
+            if(order>=3) {
+                const __m256d c=_mm256_loadu_pd(e3+j);
+                _mm256_storeu_pd(e3+j,_mm256_add_pd(c,_mm256_mul_pd(b,z)));
+            }
+            _mm256_storeu_pd(e2+j,_mm256_add_pd(b,_mm256_mul_pd(a,z)));
+        }
+        _mm256_storeu_pd(e1+j,_mm256_add_pd(a,z));
+    }
+    interpolated_recurrence_scalar(e1,e2,e3,g,j,nr,order);
+}
+#endif
+
 // Checked local-support kernel with a right-side inverted index. Within a
 // row, every g_j entry accumulates matching coordinates in increasing left
 // support order, as in the original merge kernel. Nonnegative polynomial
 // recurrence is unchanged. Per-worker buffers are O(n_right).
-extern "C" CERM_EXPORT int cerm_interpolated_kernel_checked_f64(
+static int interpolated_checked_kernel_impl(
     const int32_t* li, const double* lv, int nl,
     const int32_t* ri, const double* rv, int nr,
-    int d, int slots, int order, int symmetric, int n_threads, double* out) {
+    int d, int slots, int order, int symmetric, int n_threads, double* out, bool simd) {
     if(!cerm_interpolated_binary64_ok()) return -8;
     if(!li || !lv || !ri || !rv || !out || nl<1 || nr<1 || d<1 || d>12 ||
        slots<1 || slots>32 || order<1 || order>3 || (symmetric && nl!=nr)) return -1;
@@ -1795,6 +1847,10 @@ extern "C" CERM_EXPORT int cerm_interpolated_kernel_checked_f64(
                 index[f][ri[pos+a]].emplace_back(j,rv[pos+a]);
         }
     }
+    auto recurrence=interpolated_recurrence_scalar;
+#if CERM_INTERP_AVX2
+    if(simd && interpolated_has_avx2()) recurrence=interpolated_recurrence_avx2;
+#endif
     std::atomic<bool> ok{true};
     auto worker=[&](int begin,int end) {
         if(!cerm_interpolated_binary64_ok()) {
@@ -1818,9 +1874,7 @@ extern "C" CERM_EXPORT int cerm_interpolated_kernel_checked_f64(
                         [](const Entry& e,int row){return e.first<row;});
                     for(;it!=entries.end();++it) g[it->first]+=weight*it->second;
                 }
-                if(order>=3) for(int j=start;j<nr;++j) e3[j]+=e2[j]*g[j];
-                if(order>=2) for(int j=start;j<nr;++j) e2[j]+=e1[j]*g[j];
-                for(int j=start;j<nr;++j) e1[j]+=g[j];
+                recurrence(e1.data(),e2.data(),e3.data(),g.data(),start,nr,order);
             }
             for(int j=start;j<nr;++j) {
                 const size_t pos=size_t(i)*nr+j, mirror=size_t(j)*nr+i;
@@ -1850,6 +1904,18 @@ extern "C" CERM_EXPORT int cerm_interpolated_kernel_checked_f64(
     return ok.load(std::memory_order_relaxed)?0:-8;
 }
 
+extern "C" CERM_EXPORT int cerm_interpolated_kernel_checked_f64(
+    const int32_t* li, const double* lv, int nl, const int32_t* ri, const double* rv, int nr,
+    int d, int slots, int order, int symmetric, int n_threads, double* out) {
+    return interpolated_checked_kernel_impl(li,lv,nl,ri,rv,nr,d,slots,order,symmetric,n_threads,out,false);
+}
+
+extern "C" CERM_EXPORT int cerm_interpolated_kernel_checked_simd_f64(
+    const int32_t* li, const double* lv, int nl, const int32_t* ri, const double* rv, int nr,
+    int d, int slots, int order, int symmetric, int n_threads, double* out) {
+    return interpolated_checked_kernel_impl(li,lv,nl,ri,rv,nr,d,slots,order,symmetric,n_threads,out,true);
+}
+
 // Signed/absolute dot of a nonnegative dense represented kernel. The
 // caller checks operand exponent and dimension budgets and propagates
 // the kernel-entry error in addition to the dot-product error.
@@ -1868,6 +1934,43 @@ extern "C" CERM_EXPORT int cerm_interpolated_dense_dot_abs_f64(
         absolute[i]=mass;
     }
     return 0;
+}
+
+#if CERM_INTERP_AVX2
+CERM_TARGET_AVX2
+static void interpolated_dense_dot_avx2(const double* matrix,int n,int m,
+                                        const double* x,double* out,double* absolute) {
+    const __m256d sign=_mm256_set1_pd(-0.);
+    for(int i=0;i<n;++i) {
+        const double* row=matrix+size_t(i)*m;
+        __m256d v=_mm256_setzero_pd(),a=_mm256_setzero_pd();
+        int j=0;
+        for(;j<=m-4;j+=4) {
+            const __m256d r=_mm256_loadu_pd(row+j),z=_mm256_loadu_pd(x+j);
+            v=_mm256_add_pd(v,_mm256_mul_pd(r,z));
+            a=_mm256_add_pd(a,_mm256_mul_pd(r,_mm256_andnot_pd(sign,z)));
+        }
+        double v4[4],a4[4];
+        _mm256_storeu_pd(v4,v); _mm256_storeu_pd(a4,a);
+        double value=(v4[0]+v4[1])+(v4[2]+v4[3]);
+        double mass=(a4[0]+a4[1])+(a4[2]+a4[3]);
+        for(;j<m;++j) { value+=row[j]*x[j]; mass+=row[j]*std::abs(x[j]); }
+        out[i]=value; absolute[i]=mass;
+    }
+}
+#endif
+
+extern "C" CERM_EXPORT int cerm_interpolated_dense_dot_abs_simd_f64(
+    const double* matrix, int n, int m, const double* x, double* out, double* absolute) {
+    if(!matrix || !x || !out || !absolute || n<1 || m<1) return -1;
+    if(!cerm_interpolated_binary64_ok()) return -8;
+#if CERM_INTERP_AVX2
+    if(interpolated_has_avx2()) {
+        interpolated_dense_dot_avx2(matrix,n,m,x,out,absolute);
+        return 0;
+    }
+#endif
+    return cerm_interpolated_dense_dot_abs_f64(matrix,n,m,x,out,absolute);
 }
 
 // Matrix-free table operator. Layout matches feature-major main tables,

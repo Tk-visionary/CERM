@@ -329,6 +329,23 @@ class NativeTrainingCore:
             ]
             self._interpolated_table_mv_abs.restype = ctypes.c_int
 
+        self._interpolated_simd_lanes = getattr(self._library,"cerm_interpolated_simd_lanes",None)
+        if self._interpolated_simd_lanes is not None:
+            self._interpolated_simd_lanes.argtypes = []
+            self._interpolated_simd_lanes.restype = ctypes.c_int
+        for name,reference in (
+            ("_interpolated_kernel_checked_simd","_interpolated_kernel_checked"),
+            ("_interpolated_dense_dot_abs_simd","_interpolated_dense_dot_abs"),
+        ):
+            function = getattr(self._library,"cerm"+name+"_f64",None)
+            base = getattr(self,reference)
+            if function is not None and base is not None:
+                function.argtypes = base.argtypes
+                function.restype = ctypes.c_int
+            else:
+                function = None
+            setattr(self,name,function)
+
         self._interpolated_binary64_ok = getattr(self._library, "cerm_interpolated_binary64_ok", None)
         if self._interpolated_binary64_ok is not None:
             self._interpolated_binary64_ok.argtypes = []
@@ -999,8 +1016,13 @@ class NativeTrainingCore:
         self._check_status(status, "quotient_pair_gains")
         return candidate_offsets, full, gain_a, gain_b, flags
 
-    def interpolated_kernel(self, left, right, order, threads=1, *, checked=False):
+    def interpolated_simd_lanes(self):
+        return int(self._interpolated_simd_lanes()) if self._interpolated_simd_lanes is not None else 1
+
+    def interpolated_kernel(self, left, right, order, threads=1, *, checked=False, simd=True):
         kernel = self._interpolated_kernel_checked if checked else self._interpolated_kernel
+        if checked and simd and self._interpolated_kernel_checked_simd is not None:
+            kernel = self._interpolated_kernel_checked_simd
         if kernel is None:
             raise TrainingCoreUnavailable("native core lacks requested interpolated kernel")
         li, lv = left.indices, left.values
@@ -1021,8 +1043,11 @@ class NativeTrainingCore:
         self._check_status(status, "interpolated_kernel")
         return result
 
-    def interpolated_dense_dot_abs(self, matrix, vector):
-        if self._interpolated_dense_dot_abs is None:
+    def interpolated_dense_dot_abs(self, matrix, vector, *, simd=True):
+        kernel = self._interpolated_dense_dot_abs
+        if simd and self._interpolated_dense_dot_abs_simd is not None:
+            kernel = self._interpolated_dense_dot_abs_simd
+        if kernel is None:
             raise TrainingCoreUnavailable("native core lacks verified dense dot")
         matrix = np.ascontiguousarray(matrix,dtype=np.float64)
         vector = np.ascontiguousarray(vector,dtype=np.float64)
@@ -1031,7 +1056,7 @@ class NativeTrainingCore:
             raise ValueError("verified dense dot shape mismatch")
         out,absolute = np.empty(n),np.empty(n)
         dp = ctypes.c_double
-        status = self._interpolated_dense_dot_abs(
+        status = kernel(
             self._ptr(matrix,dp),n,m,self._ptr(vector,dp),
             self._ptr(out,dp),self._ptr(absolute,dp))
         self._check_status(status,"interpolated_dense_dot_abs")

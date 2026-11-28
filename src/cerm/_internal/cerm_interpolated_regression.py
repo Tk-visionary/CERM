@@ -297,9 +297,9 @@ def _screened_kernel_scores(K,cross,valid_diag,y,y_valid,alphas,incumbent,stats,
 
 
 
-def _make_certificate(left,right,order,y,y_valid,stats):
+def _make_certificate(left,right,order,y,y_valid,stats,**operators):
     try:
-        return CertifiedRidgeBounds(left,right,order,y,y_valid)
+        return CertifiedRidgeBounds(left,right,order,y,y_valid,**operators)
     except (CertificateUnavailable,FloatingPointError):
         stats["certificate_unavailable"] += 1
         return None
@@ -508,8 +508,10 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
             "winner_certified":False,"fast_gram_certificates":0,"proposal_solves":0,
             "certified_excluded_after_solve":0,"duplicate_residual_checks_avoided":0,
             "proposal_refinements":0,"fallback_full_grid":False,
+            "matrix_free_certified_intervals":0,"matrix_free_certified_pruned":0,
         }
         self.certificate_bounds_ = {}
+        self.refit_certificate_ = None
         fast_certified = self.solver in ("certified_fast","certified_fast_krylov")
         cholesky_only = self.solver=="cholesky" or fast_certified
         certified = self.solver in ("certified","certified_fast","certified_fast_krylov")
@@ -542,7 +544,7 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                 key = "primal" if A.shape[1] <= min(n, _DENSE_SYSTEM_LIMIT) else "sparse"
                 self.selection_solver_counts_[key] += 1
                 cert = (_make_certificate(left,right,order,y_train,y_valid,self.screening_diagnostics_)
-                        if certified and key=="primal" else None)
+                        if certified else None)
                 for alpha, (coef, intercept) in zip(
                     _ALPHAS, _ridge_path(A,y_train,_ALPHAS,cholesky_only=cholesky_only)
                 ):
@@ -564,14 +566,57 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
                     Aop = TensorTableOperator(left,order,native=self.kernel_backend=="native")
                     Bop = TensorTableOperator(right,order,native=self.kernel_backend=="native")
                     self.selection_solver_counts_["matrix_free"] += 1
+                    # Reuse native packed bases when available. With a
+                    # Python solve backend the verifier may still use native.
+                    cert = (_make_certificate(left,right,order,y_train,y_valid,
+                        self.screening_diagnostics_,
+                        train_operator=Aop if Aop.core is not None else None,
+                        valid_operator=Bop if Bop.core is not None else None)
+                        if certified else None)
+                    proposals = {}
+
+                    def matrix_screen(alpha,coef):
+                        before = self.screening_diagnostics_["certified_intervals"]
+                        bound = _certified_interval(cert,"primal",coef,alpha,
+                                                    self.screening_diagnostics_)
+                        self.screening_diagnostics_["matrix_free_certified_intervals"] += (
+                            self.screening_diagnostics_["certified_intervals"]-before)
+                        proposals[alpha] = bound
+                        # Use only a valid previously completed candidate.
+                        # No numerical proxy or validation subset can prune.
+                        return bound[0]>incumbent_upper
+
                     for alpha,(coef,intercept,diagnostic) in zip(
-                        _ALPHAS,matrix_free_ridge_path(Aop,y_train,_ALPHAS,self.krylov_steps)
+                        _ALPHAS,matrix_free_ridge_path(
+                            Aop,y_train,_ALPHAS,self.krylov_steps,
+                            screen=matrix_screen if cert is not None else None)
                     ):
-                        rmse = float(np.sqrt(np.mean((Bop@coef+intercept-y_valid)**2)))
-                        rows.append((rmse,widths[order-1],knots,degree,order,alpha))
                         self.matrix_free_diagnostics_.append({**diagnostic,"backend":Aop.backend})
+                        candidate = (knots,degree,order,alpha)
+                        if coef is None:
+                            self.certificate_bounds_[candidate] = proposals[alpha]
+                            self.screening_diagnostics_["screened"] += 1
+                            self.screening_diagnostics_["certified_pruned"] += 1
+                            self.screening_diagnostics_["matrix_free_certified_pruned"] += 1
+                            self.screening_diagnostics_["intervals"] += 1
+                            continue
+                        rmse = float(np.sqrt(np.mean((Bop@coef+intercept-y_valid)**2)))
+                        if not np.isfinite(rmse):
+                            raise linalg.LinAlgError("nonfinite matrix-free validation score")
+                        rows.append((rmse,widths[order-1],knots,degree,order,alpha))
                         if certified:
-                            self.certificate_bounds_[knots,degree,order,alpha] = (0.,np.inf)
+                            before = self.screening_diagnostics_["certified_intervals"]
+                            bound = _certified_interval(cert,"primal",coef,alpha,
+                                                        self.screening_diagnostics_)
+                            self.screening_diagnostics_["matrix_free_certified_intervals"] += (
+                                self.screening_diagnostics_["certified_intervals"]-before)
+                            previous = proposals.get(alpha,(0.,np.inf))
+                            bound = max(bound[0],previous[0]),min(bound[1],previous[1])
+                            if bound[0]>bound[1]:
+                                raise CertificateUnavailable("inconsistent matrix-free score enclosures")
+                            self.certificate_bounds_[candidate] = bound
+                            incumbent_upper = min(incumbent_upper,bound[1])
+                            self.screening_diagnostics_["intervals"] += 1
             elif primal_orders < last_order:
                 train_kernels = valid_kernels = None
                 checked_gram = False
@@ -680,6 +725,17 @@ class InterpolatedStateRegressor(RegressorMixin, BaseEstimator):
             self.coef_,self.intercept_,diagnostic = next(
                 matrix_free_ridge_path(op,y,(alpha,),self.krylov_steps))
             self.matrix_free_diagnostics_.append({**diagnostic,"backend":op.backend,"refit":True})
+            if certified:
+                # Reuse the local-table proof with a one-row dummy validation
+                # view; refit_error uses only the full training table.
+                cert = _make_certificate(parts,[part[:1] for part in parts],order,
+                                         y,y[:1],self.screening_diagnostics_,
+                                         train_operator=op if op.core is not None else None)
+                if cert is not None:
+                    try:
+                        self.refit_certificate_ = cert.refit_error(self.coef_,self.intercept_,alpha)
+                    except (CertificateUnavailable,FloatingPointError):
+                        self.screening_diagnostics_["certificate_unavailable"] += 1
         else:
             # The fast certified paths already have the univariate basis
             # and coordinate layout. Refit dual coefficients through the

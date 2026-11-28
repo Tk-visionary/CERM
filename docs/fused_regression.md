@@ -292,8 +292,8 @@ remains the reference.
 `kernel_backend="native"` optionally uses a C++ packed local-spline kernel
 with symmetric train Gram evaluation and bounded row-parallel scheduling.
 `native_threads` controls the kernel thread count. It falls back to NumPy
-when the optional ABI extension is unavailable. No explicit architecture-
-specific SIMD implementation or guarantee of a speedup is claimed.
+when the optional ABI extension is unavailable. The checked kernel also supports optional CPU-dispatched SIMD, described
+below; no universal speed advantage is claimed.
 
 For training partitions where both the row and coefficient dimensions
 exceed the dense limit, `large_solver="matrix_free"` avoids the maximal
@@ -359,7 +359,8 @@ ordinary IEEE binary64 arithmetic in NumPy. It covers the exact represented
 table problem, not the accuracy of knot fitting or upstream spline
 evaluation, the final refit, floating-point prediction equivalence in all
 environments, or a machine-checked proof of the compiler. Large sparse
-candidates currently receive no finite certificate. The existing direct
+and matrix-free candidates can now use the local-table primal certificate
+subject to the same arithmetic and support budgets. The existing direct
 and heuristic Krylov paths remain available.
 
 ### Faster verified dense search
@@ -419,6 +420,59 @@ calculation. Both modes are research-only, with no default promotion.
 Timing depends on BLAS, CPU load and requested threads. A fast full-grid
 certificate is not evidence that every split or the Krylov path will
 complete in less than one second.
+
+### Certified large matrix-free search and refit
+
+With a certified solver and `large_solver="matrix_free"`, each available
+shared-Krylov coefficient proposal is independently certified against the
+exact represented training/validation problem. The local-table primal
+residual bound is valid for any approximate coefficient vector, not only
+a converged solution. An incumbent upper bound from a completed candidate
+can therefore eliminate a strictly worse shift before its CG/LSQR
+refinement. If the proposal interval is unavailable or overlaps the
+incumbent, ordinary residual-checked iteration proceeds. The final score
+interval is intersected with any earlier interval for that same shift.
+A contradiction raises an explicit error. Already-solved sparse LSQR
+candidates also receive primal intervals, but do not claim skipped solves.
+
+Native matrix-free operators share their packed univariate basis with
+the verifier instead of duplicating training/validation storage. Neither
+the full tensor design nor a dense Gram is needed. The coefficient and
+residual work vectors are O(n+p), aside from stored local bases and the
+existing bounded Krylov workspace. `matrix_free_certified_pruned` counts
+shifts excluded before refinement, whereas
+`matrix_free_certified_intervals` counts available proposal/refined bounds
+and may count two intervals per candidate. The full-grid winner can be
+strictly certified only when its upper bound is below every other lower
+bound, including sparse candidates.
+
+If the selected final refit uses the matrix-free path,
+`refit_certificate_` records an outward upper bound on the exact normal
+residual, the coefficient L2 error (residual norm divided by alpha),
+and the intercept absolute error. The intercept bound adds the error in
+the reported intercept relative to the exact optimal intercept for its
+own coefficients, and the training RMS row norm times the coefficient
+error. This is an error enclosure, not a claim of an exact refit.
+Unsupported arithmetic environments or coefficient/weight exponent
+budgets yield unavailable bounds and no pruning. The upstream spline
+evaluation remains outside the proof.
+
+### CPU-dispatched SIMD
+
+On GCC/Clang x86 builds, isolated AVX2 target functions accelerate the
+checked inverted Gram's nonnegative polynomial recurrence and the
+verified signed/absolute dense dot. The main library retains its baseline
+ISA. Runtime CPU feature detection selects four binary64 lanes when
+supported; other architectures, compilers, CPUs, or older libraries
+without the optional entry points use scalar native code. The recurrence
+preserves the per-entry operation order. The dense dot uses four
+independent sums, a pairwise horizontal reduction, and a scalar tail.
+Its longest multiplication/addition path is bounded by m+8 for m
+terms, so the existing conservative rounding envelope covers this
+reassociation. The checked native rounding environment is still
+required. No fast-math or compiler-wide ISA requirement is introduced.
+The matrix-free fused normal product remains scalar: an explicit gather
+variant was slower in the VM pilot and was not retained.
 
 ### Research-only adaptive gate
 

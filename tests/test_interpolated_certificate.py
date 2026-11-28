@@ -320,3 +320,149 @@ def test_fast_mode_fails_open_without_verified_native_arithmetic(monkeypatch):
     assert info["screened"]==0
     assert not info["winner_certified"]
     assert model.selection_evaluations_==model.full_search_evaluations_
+
+
+def test_implicit_refit_error_encloses_exact_coefficients_and_intercept():
+    from cerm._internal.cerm_interpolated_operator import TensorTableOperator
+
+    _native_required()
+    rng = np.random.default_rng(21)
+    parts = [sparse.csr_matrix(rng.integers(0,9,(6,2))/8.) for _ in range(3)]
+    A = _exact_design(parts,3)
+    n = len(A)
+    y = rng.normal(size=n)
+    yf = list(map(_f,y))
+    mu = [sum(col,Fraction(0))/n for col in _transpose(A)]
+    Ac = [[a-m for a,m in zip(row,mu)] for row in A]
+    ymean = sum(yf,Fraction(0))/n
+    op = TensorTableOperator(parts,3)
+    cert = CertifiedRidgeBounds(parts,parts,3,y,y,train_operator=op,valid_operator=op)
+    assert cert.train.operator is cert.valid.operator is op
+    alpha = .1
+    gram = [[_dot(a,b)+(_f(alpha) if i==j else 0)
+             for j,b in enumerate(Ac)] for i,a in enumerate(Ac)]
+    dual = _solve(gram,[v-ymean for v in yf])
+    exact = [_dot(col,dual) for col in _transpose(Ac)]
+    intercept = ymean-_dot(mu,exact)
+    coef = np.asarray(exact,dtype=float)+rng.normal(scale=.001,size=len(exact))
+    b = float(intercept)+.01
+    bounds = cert.refit_error(coef,b,alpha)
+    diff = [a-_f(c) for a,c in zip(exact,coef)]
+    assert _dot(diff,diff)<=_f(bounds["coefficient_l2_error_upper"])**2
+    assert abs(intercept-_f(b))<=_f(bounds["intercept_abs_error_upper"])
+
+
+def test_matrix_free_certificate_covers_full_grid_and_refit(monkeypatch):
+    from cerm._internal import cerm_interpolated_regression as module
+
+    _native_required()
+    rng = np.random.default_rng(61)
+    X = rng.uniform(-1,1,(150,2))
+    y = 4*X[:,0]*X[:,1]+.05*rng.normal(size=len(X))
+    ref = InterpolatedStateRegressor(max_order=2).fit(X,y)
+    monkeypatch.setattr(module,"_DENSE_SYSTEM_LIMIT",20)
+    m = InterpolatedStateRegressor(max_order=2,large_solver="matrix_free",
+                                  solver="certified",kernel_backend="native").fit(X,y)
+    d = m.screening_diagnostics_
+    assert m.selection_solver_counts_["matrix_free"]>0
+    assert d["matrix_free_certified_intervals"]>0
+    assert d["matrix_free_certified_pruned"]>0
+    assert d["winner_certified"]
+    assert len(m.certificate_bounds_)==m.full_search_evaluations_
+    assert m.selection_evaluations_+d["screened"]==m.full_search_evaluations_
+    assert m.selection_[2:]==ref.selection_[2:]
+    for score,_,knots,degree,order,alpha in ref.selection_rows_:
+        lo,hi = m.certificate_bounds_[knots,degree,order,alpha]
+        assert lo-1e-8<=score<=hi+1e-8
+    assert m.matrix_free_refit_
+    assert m.refit_certificate_ is not None
+    assert m.refit_certificate_["coefficient_l2_error_upper"]>=0
+    np.testing.assert_allclose(m.predict(X),ref.predict(X),atol=2e-5,rtol=0)
+
+
+def test_matrix_free_screen_callback_skips_only_rejected_shift():
+    from cerm._internal.cerm_interpolated_operator import TensorTableOperator,matrix_free_ridge_path
+
+    rng = np.random.default_rng(14)
+    parts = [sparse.csr_matrix(rng.uniform(0,1,(40,3))) for _ in range(2)]
+    op = TensorTableOperator(parts,2)
+    y = rng.normal(size=40)
+    seen = []
+    def screen(alpha,coef):
+        seen.append(alpha)
+        return alpha==.1
+    result = list(matrix_free_ridge_path(op,y,(.1,1.),screen=screen))
+    assert seen==[.1,1.]
+    assert result[0][0] is None and result[0][2]["solver"]=="certified_screened"
+    assert np.isfinite(result[1][0]).all()
+
+
+def test_matrix_free_missing_certificate_fails_open(monkeypatch):
+    from cerm._internal import cerm_interpolated_regression as module
+
+    rng = np.random.default_rng(51)
+    X = rng.normal(size=(90,2))
+    y = X[:,0]*X[:,1]+.05*rng.normal(size=len(X))
+    monkeypatch.setattr(module,"_DENSE_SYSTEM_LIMIT",20)
+    monkeypatch.setattr(NativeTrainingCore,"interpolated_binary64_ok",lambda self:False)
+    m = InterpolatedStateRegressor(max_order=2,large_solver="matrix_free",
+                                  solver="certified",kernel_backend="native").fit(X,y)
+    assert m.selection_evaluations_==m.full_search_evaluations_
+    assert m.screening_diagnostics_["matrix_free_certified_pruned"]==0
+    assert not m.screening_diagnostics_["winner_certified"]
+    assert m.refit_certificate_ is None
+
+
+@pytest.mark.parametrize("n,m",[(7,1),(11,7),(8,32),(3,35)])
+def test_simd_signed_absolute_dense_dot_exact_enclosure(n,m):
+    _native_required()
+    core = load_native_training_core()
+    rng = np.random.default_rng(91)
+    G = rng.uniform(0,2,(n,m))
+    x = rng.normal(size=m)
+    for simd in (False,True):
+        dot,mass = core.interpolated_dense_dot_abs(G,x,simd=simd)
+        for row,z,a in zip(G,dot,mass):
+            exact = _dot(list(map(_f,row)),list(map(_f,x)))
+            exact_abs = _dot(list(map(_f,row)),list(map(_f,np.abs(x))))
+            radius = Fraction(8*(m+8),2**53)*_f(a)
+            assert abs(_f(z)-exact)<=radius
+            assert abs(_f(a)-exact_abs)<=radius
+
+
+@pytest.mark.parametrize("order",[1,2,3])
+def test_simd_checked_gram_matches_scalar(order):
+    from cerm._internal.cerm_interpolated_regression import InterpolatedStateDesign
+    from cerm._internal.cerm_interpolated_operator import native_kernel_orders
+
+    _native_required()
+    rng = np.random.default_rng(21)
+    X = rng.normal(size=(41,4))
+    V = rng.normal(size=(17,4))
+    d = InterpolatedStateDesign(9,3,order).fit(X)
+    left,right = d.feature_parts(X),d.feature_parts(V)
+    for a,b in ((left,left),(right,left)):
+        scalar = native_kernel_orders(a,b,order,3,checked=True,simd=False)
+        simd = native_kernel_orders(a,b,order,3,checked=True,simd=True)
+        np.testing.assert_allclose(scalar,simd,atol=2e-14,rtol=0)
+
+
+def test_missing_simd_symbols_keep_scalar_native_paths(monkeypatch):
+    from cerm._internal.cerm_interpolated_operator import native_kernel_orders
+    from cerm._internal.cerm_interpolated_regression import InterpolatedStateDesign
+
+    _native_required()
+    core = load_native_training_core()
+    rng = np.random.default_rng(31)
+    X = rng.normal(size=(41,3))
+    design = InterpolatedStateDesign(5,3,3).fit(X)
+    parts = design.feature_parts(X)
+    expected = native_kernel_orders(parts,parts,3,2,checked=True,simd=False)
+    x = rng.normal(size=len(X))
+    ref = core.interpolated_dense_dot_abs(expected[-1],x,simd=False)
+    monkeypatch.setattr(core,"_interpolated_kernel_checked_simd",None)
+    monkeypatch.setattr(core,"_interpolated_dense_dot_abs_simd",None)
+    actual = native_kernel_orders(parts,parts,3,2,checked=True,simd=True)
+    np.testing.assert_array_equal(expected,actual)
+    for a,b in zip(ref,core.interpolated_dense_dot_abs(actual[-1],x,simd=True)):
+        np.testing.assert_array_equal(a,b)

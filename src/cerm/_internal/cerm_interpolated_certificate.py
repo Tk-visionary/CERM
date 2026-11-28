@@ -128,9 +128,14 @@ class Interval:
 class VerifiedTable:
     """Known native local-support dot loop, with an outward error envelope."""
 
-    def __init__(self,parts,order):
-        self.operator = TensorTableOperator(parts,order,native=True)
+    def __init__(self,parts,order,*,operator=None):
+        # An internally supplied operator already owns the identical packed
+        # basis. Share it instead of doubling the large training storage.
+        self.operator = (TensorTableOperator(parts,order,native=True)
+                         if operator is None else operator)
         op = self.operator
+        if op.order!=order:
+            raise CertificateUnavailable("inconsistent certificate order")
         if op.core is None or not op.core.interpolated_binary64_ok():
             raise CertificateUnavailable("verified binary64 native loop unavailable")
         weights = op.packed.values
@@ -210,9 +215,9 @@ class VerifiedTable:
 class CertifiedRidgeBounds:
     """Exact-objective validation RMSE intervals for approximate primal/dual solves."""
 
-    def __init__(self,left,right,order,y,y_valid):
-        self.train = VerifiedTable(left,order)
-        self.valid = VerifiedTable(right,order)
+    def __init__(self,left,right,order,y,y_valid,*,train_operator=None,valid_operator=None):
+        self.train = VerifiedTable(left,order,operator=train_operator)
+        self.valid = VerifiedTable(right,order,operator=valid_operator)
         if self.train.operator.shape[1]!=self.valid.operator.shape[1]:
             raise CertificateUnavailable("inconsistent table widths")
         self.y = Interval.point(y).checked()
@@ -237,7 +242,9 @@ class CertifiedRidgeBounds:
                           _up(score.hi+radius)).checked()
         return float(result.lo),float(result.hi)
 
-    def primal(self,coef,alpha):
+    def _primal_state(self,coef,alpha):
+        if not np.isfinite(alpha) or alpha<=0:
+            raise CertificateUnavailable("invalid ridge shift")
         w = Interval.point(coef).checked()
         pred = self.train.apply(w)
         centered = pred-pred.mean()
@@ -245,7 +252,31 @@ class CertifiedRidgeBounds:
         # H is an exact orthogonal projection. Recenter the residual
         # before applying the uncentered table adjoint.
         residual = self.train.apply(error-error.mean(),transpose=True)+w.positive_scale(alpha)
+        return w,pred,residual
+
+    def primal(self,coef,alpha):
+        w,pred,residual = self._primal_state(coef,alpha)
         return self._expand(self._score(w,pred),residual,alpha,False)
+
+    def refit_error(self,coef,intercept,alpha):
+        """Enclose error of the returned coefficients and intercept.
+
+        Uses only training rows, O(n+p) work vectors and local supports.
+        The exact optimum has an unpenalized intercept.
+        """
+        _,pred,residual = self._primal_state(coef,alpha)
+        residual_upper = float(residual.norm().hi)
+        coef_upper = float(_up(residual_upper/alpha))
+        own_intercept = self.mean-pred.mean()
+        delta = own_intercept-Interval.point(intercept)
+        intercept_upper = float(_up(
+            max(abs(float(delta.lo)),abs(float(delta.hi)))+
+            _up(self.train.row_rms_upper*coef_upper)))
+        if not np.isfinite(coef_upper) or not np.isfinite(intercept_upper):
+            raise CertificateUnavailable("nonfinite refit error")
+        return {"normal_residual_upper":residual_upper,
+                "coefficient_l2_error_upper":coef_upper,
+                "intercept_abs_error_upper":intercept_upper}
 
     def dual(self,solution,alpha):
         x = Interval.point(solution).checked()

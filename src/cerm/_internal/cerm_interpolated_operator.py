@@ -38,7 +38,7 @@ class PackedSplineBasis:
             self.values[rows,j,position] = p.data
 
 
-def native_kernel_orders(left, right, order, threads=1, *, checked=False):
+def native_kernel_orders(left, right, order, threads=1, *, checked=False, simd=True):
     from .cerm_training_core_runtime import TrainingCoreUnavailable, load_native_training_core
 
     # Both train and validation splines have the same support bound, but
@@ -48,7 +48,7 @@ def native_kernel_orders(left, right, order, threads=1, *, checked=False):
     a = PackedSplineBasis(left, slots)
     b = a if left is right else PackedSplineBasis(right, slots)
     try:
-        return load_native_training_core().interpolated_kernel(a,b,order,threads,checked=checked)
+        return load_native_training_core().interpolated_kernel(a,b,order,threads,checked=checked,simd=simd)
     except (TrainingCoreUnavailable, OSError):
         return None
 
@@ -148,7 +148,7 @@ class TensorTableOperator(LinearOperator):
         return self._apply(x,True)
 
 
-def matrix_free_ridge_path(operator, y, alphas, max_steps=48):
+def matrix_free_ridge_path(operator, y, alphas, max_steps=48, *, screen=None):
     """Shared Krylov path; preconditioned CG and LSQR safety fallbacks.
 
     Cap the stored Krylov basis to 32 MiB. LSQR uses an implicit centered
@@ -186,6 +186,14 @@ def matrix_free_ridge_path(operator, y, alphas, max_steps=48):
     tolerance = 1e-7*max(1.,np.linalg.norm(rhs))
     diagonal = None
     for alpha,coef,residual in zip(alphas,sols,residuals):
+        # An optional selection-side callback may reject an approximate
+        # coefficient only by an independent objective certificate.
+        # It cannot affect the solve of any other shift.
+        if (screen is not None and coef is not None and np.isfinite(coef).all()
+                and screen(alpha,coef)):
+            yield None,None,{"solver":"certified_screened","krylov_steps":steps,
+                            "normal_residual":float(residual)}
+            continue
         backend = "shared_krylov"
         if coef is not None:
             residual = np.linalg.norm(rmv(mv(coef))+alpha*coef-rhs)
