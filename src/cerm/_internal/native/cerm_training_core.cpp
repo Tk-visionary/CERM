@@ -1575,3 +1575,66 @@ extern "C" CERM_EXPORT int cerm_liblinear_train_csr_semantic_blocks_f64(
     *out_n_iter=nit;
     return 0;
 }
+
+// Optional ABI-v2 extension. The selected-column map lets a candidate consume
+// the maximal CSR bank without allocating another candidate CSR or n*T logits.
+extern "C" CERM_EXPORT int cerm_fused_threshold_objective_f64(
+    const double* data, const int32_t* indices, const int32_t* indptr,
+    int n, int width, int nnz, const int32_t* selected_map, int selected,
+    const double* target, const double* basis, int thresholds, int rank,
+    const double* row_scale, const double* theta, double l2,
+    double* loss_out, double* gradient) {
+    if (!data || !indices || !indptr || !selected_map || !target || !basis ||
+        !row_scale || !theta || !loss_out || !gradient || n <= 0 ||
+        width < 0 || nnz < 0 || selected < 0 || thresholds <= 0 || rank <= 0 ||
+        !std::isfinite(l2) || l2 < 0 || indptr[0] != 0 || indptr[n] != nnz) return -1;
+    for (int j=0; j<width; ++j) {
+        if (selected_map[j] < -1 || selected_map[j] >= selected) return -2;
+    }
+    const size_t params = 1 + size_t(rank) + size_t(selected)*size_t(rank);
+    std::fill(gradient, gradient+params, 0.0);
+    std::vector<double> latent(rank), latent_gradient(rank);
+    double loss = 0.0;
+    const size_t state_offset = 1 + size_t(rank);
+    for (int i=0; i<n; ++i) {
+        const int begin=indptr[i], end=indptr[i+1];
+        if (begin < 0 || end < begin || end > nnz) return -3;
+        if (!std::isfinite(row_scale[i]) || row_scale[i] < 0) return -4;
+        std::copy(theta+1, theta+state_offset, latent.begin());
+        std::fill(latent_gradient.begin(), latent_gradient.end(), 0.0);
+        for (int k=begin; k<end; ++k) {
+            const int col=indices[k];
+            if (col < 0 || col >= width) return -5;
+            const int mapped=selected_map[col];
+            if (mapped < 0) continue;
+            const double* coeff=theta+state_offset+size_t(mapped)*rank;
+            for (int r=0; r<rank; ++r) latent[r]+=data[k]*coeff[r];
+        }
+        for (int t=0; t<thresholds; ++t) {
+            const double* b=basis+size_t(t)*rank;
+            double z=theta[0];
+            for (int r=0; r<rank; ++r) z+=latent[r]*b[r];
+            const double y=target[size_t(i)*thresholds+t];
+            loss += row_scale[i]*(std::max(z,0.0)+std::log1p(std::exp(-std::abs(z)))-y*z);
+            const double clipped=std::max(-40.0,std::min(40.0,z));
+            const double error=row_scale[i]*(1.0/(1.0+std::exp(-clipped))-y);
+            gradient[0]+=error;
+            for (int r=0; r<rank; ++r) latent_gradient[r]+=error*b[r];
+        }
+        for (int r=0; r<rank; ++r) gradient[1+r]+=latent_gradient[r];
+        for (int k=begin; k<end; ++k) {
+            const int mapped=selected_map[indices[k]];
+            if (mapped < 0) continue;
+            double* g=gradient+state_offset+size_t(mapped)*rank;
+            for (int r=0; r<rank; ++r) g[r]+=data[k]*latent_gradient[r];
+        }
+    }
+    for (size_t k=1; k<params; ++k) {
+        loss+=0.5*l2*theta[k]*theta[k];
+        gradient[k]+=l2*theta[k];
+    }
+    *loss_out=loss;
+    if (!std::isfinite(loss)) return -6;
+    for (size_t k=0; k<params; ++k) if (!std::isfinite(gradient[k])) return -6;
+    return 0;
+}

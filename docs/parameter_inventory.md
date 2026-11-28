@@ -47,7 +47,7 @@ is intentionally distinct from the historical Ridge vocabulary.
 `random_state`, `categorical_features`, `embedding_features`, `category_policy`,
 `max_identity_categories`, `category_bins`, `category_smoothing`,
 `category_identity`, `missing_policy`, `monotone_survival`,
-`adaptive_state_resolution`.
+`adaptive_state_resolution`, `training_backend`.
 <!-- CERM-PARAMETERS:CERMRegressor:END -->
 
 ## `CERMFusedRegressor`
@@ -61,7 +61,7 @@ default `CERMRegressor`.
 `random_state`, `categorical_features`, `embedding_features`, `category_policy`,
 `max_identity_categories`, `category_bins`, `category_smoothing`,
 `category_identity`, `missing_policy`, `monotone_survival`,
-`adaptive_state_resolution`.
+`adaptive_state_resolution`, `training_backend`.
 <!-- CERM-PARAMETERS:CERMFusedRegressor:END -->
 
 ## `CERMRidgeRegressor`

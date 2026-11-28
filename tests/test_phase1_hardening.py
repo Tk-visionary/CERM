@@ -89,3 +89,25 @@ def test_constant_residual_falls_back_to_mean():
                           max_pairs=0, random_state=42).fit(X, y)
     assert model.selected_kind_ == "current_mean"
     np.testing.assert_allclose(model.predict(X), y, atol=1e-8, rtol=0)
+
+
+def test_bundle_manifest_rejects_child_escape(tmp_path):
+    root = tmp_path / "bundle"
+    root.mkdir()
+    outside = tmp_path / "manifest.json"
+    outside.write_text(json.dumps({"format": "cerm-constant-binary-v1", "probability": .5}))
+    manifest = root / "manifest.json"
+    manifest.write_text(json.dumps({
+        "format": "cerm-program-bundle-v1", "n_outputs": 1,
+        "heads": [{"index": 0, "directory": "..", "manifest": "manifest.json",
+                   "manifest_sha256": hashlib.sha256(outside.read_bytes()).hexdigest()}],
+    }))
+    with pytest.raises(ValueError, match="escapes"):
+        verify_export(manifest)
+
+
+def test_compiled_manifest_rejects_unrecognized_symbol(tmp_path):
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"format": "cerm-compiled-program-v2", "symbol": "other"}))
+    with pytest.raises(ValueError, match="symbol"):
+        verify_export(manifest)

@@ -14,9 +14,12 @@ def _contained_path(base: Path, name: str) -> Path:
     if relative.is_absolute() or ".." in relative.parts:
         raise ValueError("artifact path escapes export directory")
     root = base.resolve()
-    path = (root / relative).resolve()
+    candidate = root / relative
+    path = candidate.resolve()
     if not path.is_relative_to(root):
         raise ValueError("artifact path escapes export directory")
+    if any((root / Path(*relative.parts[:i])).is_symlink() for i in range(1, len(relative.parts) + 1)):
+        raise ValueError("artifact symlinks are not supported")
     return path
 
 
@@ -62,8 +65,6 @@ def _verify_model_adapter_sections(manifest_path: Path, manifest: dict[str, Any]
     if "file" in adapter:
         _verify_record(base, adapter)
         return
-    if not isinstance(adapter, dict):
-        raise ValueError("invalid adapter section")
     artifact_records = {
         key: record
         for key, record in adapter.items()
@@ -87,7 +88,10 @@ def verify_export(path: str | Path) -> dict[str, Any]:
 
 
 def _verify_export(path: Path, ancestors: frozenset[Path]) -> dict[str, Any]:
-    manifest_path = (path / "manifest.json" if path.is_dir() else path).resolve()
+    manifest_path = path / "manifest.json" if path.is_dir() else path
+    if manifest_path.is_symlink():
+        raise ValueError("manifest symlinks are not supported")
+    manifest_path = manifest_path.resolve()
     if manifest_path in ancestors or len(ancestors) >= 32:
         raise ValueError("cyclic or excessively nested export manifest")
     ancestors = ancestors | {manifest_path}

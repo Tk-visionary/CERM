@@ -23,7 +23,7 @@ def test_isotonic_projection_matches_reference():
     np.testing.assert_allclose(project_survival(actual), actual, atol=2e-15, rtol=0)
 
 
-def test_adaptive_caps_preserve_direct_states_and_nested_codes():
+def test_adaptive_caps_coarsen_nested_codes():
     rng = np.random.default_rng(5)
     X = rng.normal(size=(200, 4))
     labels = np.column_stack([X[:, 0] > 0, X[:, 0] > 1]).astype(np.int64)
@@ -55,9 +55,26 @@ def test_monotone_semantic_native_parity(tmp_path):
     ).fit(X, y)
     assert model.selected_kind_ == "fused"
     semantic = semantic_program_from_fused_regressor(model)
+    assert semantic.metadata["format"] == "cerm-fused-residual-regression-v2"
     survival = model.predict_survival(X[:20])
     assert np.all(np.diff(survival, axis=1) <= 0)
     np.testing.assert_allclose(semantic.predict_survival(X[:20]), survival, atol=1e-12, rtol=0)
     np.testing.assert_allclose(semantic.predict(X[:20]), model.predict(X[:20]), atol=1e-12, rtol=0)
     compiled = compile_fused_regression_native(model, tmp_path / "monotone")
+    np.testing.assert_allclose(compiled.predict(X[:20]), model.predict(X[:20]), atol=1e-12, rtol=0)
+
+
+def test_monotone_raw_export_native_parity(tmp_path):
+    rng = np.random.default_rng(22)
+    X = rng.normal(size=(180, 4))
+    y = X[:, 0] * X[:, 1] + .3 * rng.normal(size=len(X))
+    model = FusedResidualCERMRegressor(
+        max_features=4, max_interaction_features=4, max_pairs=2,
+        small_n_min_oof_improvement=-1, monotone_survival=True, random_state=22,
+    ).fit(X, y)
+    assert model.selected_kind_ == "raw_fused"
+    semantic = semantic_program_from_fused_regressor(model)
+    assert semantic.metadata["format"] == "cerm-fused-residual-regression-v2"
+    np.testing.assert_allclose(semantic.predict(X[:20]), model.predict(X[:20]), atol=1e-12, rtol=0)
+    compiled = compile_fused_regression_native(model, tmp_path / "monotone_raw")
     np.testing.assert_allclose(compiled.predict(X[:20]), model.predict(X[:20]), atol=1e-12, rtol=0)

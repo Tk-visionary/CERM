@@ -263,6 +263,17 @@ class NativeTrainingCore:
             ]
             self._weighted_quantile.restype = ctypes.c_int
 
+        # Optional extension: old ABI-v2 wheels remain loadable.
+        self._fused_threshold = getattr(self._library, "cerm_fused_threshold_objective_f64", None)
+        if self._fused_threshold is not None:
+            self._fused_threshold.argtypes = [
+                double_p, int32_p, int32_p,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, int32_p, ctypes.c_int,
+                double_p, double_p, ctypes.c_int, ctypes.c_int,
+                double_p, double_p, ctypes.c_double, double_p, double_p,
+            ]
+            self._fused_threshold.restype = ctypes.c_int
+
     @staticmethod
     def _ptr(array: np.ndarray, ctype):
         return array.ctypes.data_as(ctypes.POINTER(ctype))
@@ -924,6 +935,61 @@ class NativeTrainingCore:
         )
         self._check_status(status, "quotient_pair_gains")
         return candidate_offsets, full, gain_a, gain_b, flags
+
+    def fused_threshold_objective(self, design, target, basis, l2, weights=None):
+        """Prepare a bounded-workspace native loss/gradient callable."""
+        from scipy import sparse
+        from .cerm_threshold_objective import ImplicitColumnDesign
+
+        if self._fused_threshold is None:
+            raise TrainingCoreUnavailable("native core lacks fused_threshold extension")
+        if isinstance(design, ImplicitColumnDesign):
+            matrix, columns = design.base, design.columns
+        else:
+            matrix = sparse.csr_matrix(design, dtype=np.float64, copy=False)
+            columns = np.arange(matrix.shape[1], dtype=np.int64)
+        matrix = sparse.csr_matrix(matrix, dtype=np.float64, copy=False)
+        if matrix.indices.dtype != np.int32 or matrix.indptr.dtype != np.int32:
+            raise TrainingCoreUnavailable("native fused objective requires int32 CSR indices")
+        n, width = matrix.shape
+        target = np.ascontiguousarray(target, dtype=np.float64)
+        basis = np.ascontiguousarray(basis, dtype=np.float64)
+        if target.ndim != 2 or basis.ndim != 2 or target.shape[0] != n or target.shape[1] != basis.shape[0] or n == 0:
+            raise ValueError("native fused objective shape mismatch")
+        thresholds, rank = basis.shape
+        selected = len(columns)
+        if max(n, width, matrix.nnz, thresholds, rank, selected) > np.iinfo(np.int32).max:
+            raise TrainingCoreUnavailable("native fused objective exceeds int32 bounds")
+        mapping = np.full(width, -1, dtype=np.int32)
+        mapping[columns] = np.arange(selected, dtype=np.int32)
+        if weights is None:
+            scale = np.full(n, 1.0 / (n * thresholds), dtype=np.float64)
+        else:
+            weights = np.asarray(weights, dtype=np.float64)
+            scale = np.ascontiguousarray(weights / (float(weights.sum()) * thresholds))
+        if scale.shape != (n,) or not np.isfinite(scale).all() or np.any(scale < 0):
+            raise ValueError("native fused objective weight mismatch")
+
+        def evaluate(theta):
+            theta = np.ascontiguousarray(theta, dtype=np.float64)
+            if theta.shape != (1 + rank + selected * rank,):
+                raise ValueError("native fused objective parameter layout mismatch")
+            loss = np.empty(1, dtype=np.float64)
+            grad = np.empty_like(theta)
+            status = self._fused_threshold(
+                self._ptr(matrix.data, ctypes.c_double),
+                self._ptr(matrix.indices, ctypes.c_int32),
+                self._ptr(matrix.indptr, ctypes.c_int32),
+                n, width, matrix.nnz, self._ptr(mapping, ctypes.c_int32), selected,
+                self._ptr(target, ctypes.c_double), self._ptr(basis, ctypes.c_double),
+                thresholds, rank, self._ptr(scale, ctypes.c_double),
+                self._ptr(theta, ctypes.c_double), float(l2),
+                self._ptr(loss, ctypes.c_double), self._ptr(grad, ctypes.c_double),
+            )
+            self._check_status(status, "fused_threshold_objective")
+            return float(loss[0]), grad
+
+        return evaluate
 
     def weighted_quantile(
         self,

@@ -94,6 +94,7 @@ class CERMFusedRegressor(RegressorMixin, BaseEstimator):
         missing_policy: str = "observed",
         monotone_survival: bool = False,
         adaptive_state_resolution: bool = False,
+        training_backend: str = 'reference',
     ):
         self.n_bins = n_bins
         self.max_features = max_features
@@ -111,11 +112,14 @@ class CERMFusedRegressor(RegressorMixin, BaseEstimator):
         self.missing_policy = missing_policy
         self.monotone_survival = monotone_survival
         self.adaptive_state_resolution = adaptive_state_resolution
+        self.training_backend = training_backend
 
     def _validate_params(self) -> None:
         for name in ('monotone_survival', 'adaptive_state_resolution'):
             if not isinstance(getattr(self, name), (bool, np.bool_)):
                 raise ValueError(f'{name} must be boolean')
+        if self.training_backend not in ('reference', 'efficient', 'native'):
+            raise ValueError('training_backend must be reference, efficient, or native')
         integer_positive = {
             "n_bins": self.n_bins,
             "max_features": self.max_features,
@@ -181,6 +185,7 @@ class CERMFusedRegressor(RegressorMixin, BaseEstimator):
             missing_policy=self.missing_policy,
             monotone_survival=self.monotone_survival,
             adaptive_state_resolution=self.adaptive_state_resolution,
+            training_backend=self.training_backend,
         )
 
     def fit(

@@ -81,9 +81,9 @@ get_resource_params(CERMRegressor())
 # {}
 ```
 
-The empty search/resource views are intentional. The V2 candidate family,
-small-sample promotion gate, threshold-head optimizer, and execution policy are
-fixed implementation details rather than pretend HPO parameters.
+The empty search/resource views are intentional. The V2 candidate family and promotion gate are internal details. Experimental
+statistical and execution controls documented below are intentionally outside
+the recommended HPO and resource parameter views until broader validation.
 
 For legacy Ridge HPO, construct `CERMRidgeRegressor` and use its historical
 parameter surface.
@@ -156,7 +156,8 @@ where users may still prefer `CERMRidgeRegressor`.
 residual survival probabilities at their fitted thresholds before integration.
 It guarantees a non-increasing sequence at those thresholds, not calibration
 or a constrained training likelihood. Python, semantic export, and native
-code use the same projection semantics. The current-mean branch has no fitted
+code use the same projection semantics. Projected heads export fused IR v2 so
+older readers reject them instead of silently ignoring the projection. The current-mean branch has no fitted
 residual distribution; its historical zero-valued survival output is not a
 calibrated distribution.
 
@@ -167,3 +168,31 @@ a BIC-style state-count penalty. Nominal/direct states are not coarsened.
 This changes the statistical representation, not an exact compiler rewrite.
 It does not change the baseline or small-sample raw branch. Both controls are
 opt-in pending independent, task-wise quality and cost validation.
+
+## Experimental efficient training backends
+
+`training_backend="reference"` retains the historical candidate objective and
+full finite-state pair ranking. `"efficient"` activates mean multilabel MI
+upper-bound screening, a streaming top-k heap, logical column subsets of the
+maximal CSR bank, a chunked loss/gradient evaluator, and warm starts on shared
+encoded coordinates. `"native"` uses an optional C++ ABI-v2 loss/gradient
+kernel on the same maximal CSR bank and falls back to the efficient evaluator
+when unavailable. These experimental modes are not bitwise model-preserving:
+floating-point accumulation order and finite solver tolerances can affect
+selection. They remain opt-in.
+
+For finite states A, B and binary threshold target Y the pair ranking gain is
+I(Y; A,B) - max(I(Y; A), I(Y; B)). The chain rule and nonnegative conditional
+entropy give the upper bound min(H(Y) - max(I(Y; A), I(Y; B)), H(A), H(B)).
+Averaging over active threshold targets yields an upper bound on the mean
+pair gain. Prune only when the bound plus a numerical guard is strictly below
+the incumbent kth gain; retain the original full tuple ordering for ties. The
+real-arithmetic bound is exact; the current floating-point guard is not a
+formal interval certificate for every architecture.
+
+The efficient backend still constructs the maximal CSR bank and the threshold
+label matrix; it avoids separate candidate CSR matrices and limits temporary
+logit/gradient workspace by row chunks. Native evaluation accumulates per-row
+without an n-by-threshold temporary. Candidate warm starts transfer only
+matching encoded coordinates. Exact exhaustive ranking remains the default
+and the raw small-sample interaction search is not yet screened.

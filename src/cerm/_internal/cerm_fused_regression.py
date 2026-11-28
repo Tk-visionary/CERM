@@ -29,6 +29,10 @@ from .cerm_nested_representation import (
 )
 from .cerm_state_design import ReferenceStateEncoder
 from .cerm_survival import choose_resolution_caps, project_survival
+from .cerm_safe_screening import screened_mean_mi_pairs
+from .cerm_threshold_objective import (
+    ImplicitColumnDesign, chunked_threshold_objective, transfer_warm_start,
+)
 from .cerm_weighted_representation import (
     WeightedNestedQuantileEncoder,
     aggregate_feature_scores,
@@ -98,12 +102,14 @@ class FusedThresholdHead:
         max_iter: int = 250,
         tol: float = 2e-5,
         monotone_survival: bool = False,
+        training_backend: str = 'reference',
     ):
         self.spline_knots = int(spline_knots)
         self.C = float(C)
         self.max_iter = int(max_iter)
         self.tol = float(tol)
         self.monotone_survival = bool(monotone_survival)
+        self.training_backend = training_backend
 
     def _fit_basis(
         self, thresholds: np.ndarray, lower: float, upper: float
@@ -132,8 +138,10 @@ class FusedThresholdHead:
         lower: float,
         upper: float,
         sample_weight: np.ndarray | None = None,
+        initial_theta: np.ndarray | None = None,
     ) -> "FusedThresholdHead":
-        design = sparse.csr_matrix(design, dtype=np.float64)
+        if not isinstance(design, ImplicitColumnDesign):
+            design = sparse.csr_matrix(design, dtype=np.float64)
         target = np.asarray(labels, dtype=np.float64)
         basis = self._fit_basis(thresholds, lower, upper)
         n_rows, n_thresholds = target.shape
@@ -185,19 +193,64 @@ class FusedThresholdHead:
             )
             return loss, gradient
 
-        initial = np.zeros(1 + rank + design_dim * rank, dtype=np.float64)
-        result = minimize(
-            objective_gradient,
-            initial,
-            method="L-BFGS-B",
-            jac=True,
-            options={
-                "maxiter": self.max_iter,
-                "ftol": self.tol,
-                "gtol": 1e-6,
-                "maxls": 30,
-            },
-        )
+        backend = getattr(self, "training_backend", "reference")
+        if backend not in {"reference", "efficient", "native"}:
+            raise ValueError("unknown fused threshold training backend")
+        self.objective_backend_ = backend
+        if backend != "reference":
+            objective_gradient = chunked_threshold_objective(
+                design, target, basis, l2, weights
+            )
+        if backend == "native":
+            from .cerm_training_core_runtime import (
+                TrainingCoreUnavailable, load_native_training_core,
+            )
+
+            try:
+                objective_gradient = load_native_training_core().fused_threshold_objective(
+                    design, target, basis, l2, weights
+                )
+            except (TrainingCoreUnavailable, OSError):
+                self.objective_backend_ = "efficient"
+        size = 1 + rank + design_dim * rank
+        initial = np.zeros(size, dtype=np.float64)
+        if initial_theta is not None:
+            provided = np.asarray(initial_theta, dtype=np.float64)
+            if provided.shape != (size,) or not np.isfinite(provided).all():
+                raise ValueError("invalid warm-start parameter layout")
+            initial = provided.copy()
+        self.warm_started_ = initial_theta is not None
+
+        def solve(start, maxls):
+            return minimize(
+                objective_gradient, start, method="L-BFGS-B", jac=True,
+                options={"maxiter": self.max_iter, "ftol": self.tol,
+                         "gtol": 1e-6, "maxls": maxls},
+            )
+
+        try:
+            result = solve(initial, 30)
+        except Exception as exc:
+            if self.objective_backend_ != "native":
+                raise
+            from .cerm_training_core_runtime import TrainingCoreUnavailable
+
+            if not isinstance(exc, TrainingCoreUnavailable):
+                raise
+            objective_gradient = chunked_threshold_objective(
+                design, target, basis, l2, weights
+            )
+            self.objective_backend_ = "efficient"
+            result = solve(initial, 30)
+        # Recover from abnormal line-search termination or non-finite output.
+        self.solver_retried_ = False
+        if int(result.status) == 2 or not np.isfinite(result.fun) or not np.isfinite(result.x).all():
+            self.solver_retried_ = True
+            retry = solve(np.zeros(size, dtype=np.float64), 60)
+            if np.isfinite(retry.fun) and np.isfinite(retry.x).all() and (
+                not np.isfinite(result.fun) or not np.isfinite(result.x).all() or retry.fun <= result.fun
+            ):
+                result = retry
         if not np.isfinite(result.fun) or not np.isfinite(result.x).all():
             raise ResidualHeadUnavailable("residual optimizer returned non-finite values")
         self.optimize_result_ = result
@@ -211,7 +264,8 @@ class FusedThresholdHead:
         return self
 
     def predict_survival(self, design) -> np.ndarray:
-        design = sparse.csr_matrix(design, dtype=np.float64)
+        if not isinstance(design, ImplicitColumnDesign):
+            design = sparse.csr_matrix(design, dtype=np.float64)
         basis = self._basis(self.thresholds_, self.lower_, self.upper_)
         latent = np.asarray(design @ self.state_coef_) + self.threshold_coef_[None, :]
         probability = _sigmoid(latent @ basis.T + self.intercept_)
@@ -281,6 +335,7 @@ class RawMultiResolutionFusedResidual:
         max_iter: int = 250,
         tol: float = 2e-5,
         monotone_survival: bool = False,
+        training_backend: str = 'reference',
     ):
         self.n_bins = int(n_bins)
         self.resolutions = tuple(int(value) for value in resolutions)
@@ -291,6 +346,7 @@ class RawMultiResolutionFusedResidual:
         self.max_iter = int(max_iter)
         self.tol = float(tol)
         self.monotone_survival = bool(monotone_survival)
+        self.training_backend = training_backend
 
     @staticmethod
     def _fit_state_set(
@@ -527,6 +583,7 @@ class RawMultiResolutionFusedResidual:
             max_iter=self.max_iter,
             tol=self.tol,
             monotone_survival=getattr(self, 'monotone_survival', False),
+            training_backend=getattr(self, 'training_backend', 'reference'),
         ).fit(
             design,
             labels,
@@ -574,6 +631,7 @@ class FusedResidualCERMRegressor:
         max_iter: int = 250,
         tol: float = 2e-5,
         monotone_survival: bool = False,
+        training_backend: str = 'reference',
         adaptive_state_resolution: bool = False,
         categorical_features: Sequence[str] | str | None = "auto",
         embedding_features: Sequence[str] | None = None,
@@ -605,6 +663,7 @@ class FusedResidualCERMRegressor:
         self.max_iter = int(max_iter)
         self.tol = float(tol)
         self.monotone_survival = bool(monotone_survival)
+        self.training_backend = training_backend
         self.adaptive_state_resolution = bool(adaptive_state_resolution)
         self.categorical_features = categorical_features
         self.embedding_features = embedding_features
@@ -906,15 +965,22 @@ class FusedResidualCERMRegressor:
             level: values[:, feature_idx]
             for level, values in states_valid_all.items()
         }
-        pairs = rank_pairs(
-            states_train[ranking_level],
-            labels_train,
-            "multilabel",
-            self.max_pairs,
-            self.max_interaction_features,
-            "mean",
-            sample_weight=sample_weight,
-        )
+        self._screening_stats_ = None
+        if getattr(self, "training_backend", "reference") != "reference":
+            pairs, self._screening_stats_ = screened_mean_mi_pairs(
+                states_train[ranking_level], labels_train, self.max_pairs,
+                self.max_interaction_features, sample_weight=sample_weight,
+            )
+        else:
+            pairs = rank_pairs(
+                states_train[ranking_level],
+                labels_train,
+                "multilabel",
+                self.max_pairs,
+                self.max_interaction_features,
+                "mean",
+                sample_weight=sample_weight,
+            )
         fine_pairs = pairs[: min(self.max_fine_pairs, len(pairs))]
         maps = prepare_nested_residual_maps(
             encoder=encoder,
@@ -1073,6 +1139,10 @@ class FusedResidualCERMRegressor:
             }
         ]
         target_residual = y[valid_idx] - baseline_valid
+        previous_head = None
+        previous_indices = None
+        warm_started_candidates = 0
+        backend = getattr(self, 'training_backend', 'reference')
         for config in configs:
             columns = candidate_code_columns(
                 metadata,
@@ -1080,7 +1150,18 @@ class FusedResidualCERMRegressor:
                 n_pairs=config.n_pairs,
                 n_fine_pairs=config.n_fine_pairs,
             )
-            design_train, design_valid = bank.view(columns)
+            initial_theta = None
+            indices = bank.encoded_indices(columns)
+            if backend == "reference":
+                design_train, design_valid = bank.view(columns)
+            else:
+                design_train = ImplicitColumnDesign(bank.train, indices)
+                design_valid = ImplicitColumnDesign(bank.valid, indices)
+                if previous_head is not None:
+                    initial_theta = transfer_warm_start(
+                        previous_head.optimize_result_.x, previous_indices, indices,
+                        previous_head.threshold_basis_dim_,
+                    )
             try:
                 head = FusedThresholdHead(
                     spline_knots=self.spline_knots,
@@ -1088,6 +1169,7 @@ class FusedResidualCERMRegressor:
                     max_iter=self.max_iter,
                     tol=self.tol,
                     monotone_survival=getattr(self, 'monotone_survival', False),
+                    training_backend=getattr(self, 'training_backend', 'reference'),
                 ).fit(
                     design_train,
                     labels_train,
@@ -1095,9 +1177,12 @@ class FusedResidualCERMRegressor:
                     lower,
                     upper,
                     sample_weight=weight_train,
+                    initial_theta=initial_theta,
                 )
             except ResidualHeadUnavailable:
                 continue
+            previous_head, previous_indices = head, indices
+            warm_started_candidates += int(head.warm_started_)
             correction = head.predict_residual(design_valid)
             gamma = self._gamma(
                 target_residual[calibration], correction[calibration], calibration_weight
@@ -1115,6 +1200,8 @@ class FusedResidualCERMRegressor:
                     "gamma": gamma,
                     "success": bool(head.optimize_result_.success),
                     "nit": int(head.optimize_result_.nit),
+                    "objective_backend": head.objective_backend_,
+                    "warm_started": head.warm_started_,
                 }
             )
 
@@ -1214,6 +1301,7 @@ class FusedResidualCERMRegressor:
                     max_iter=self.max_iter,
                     tol=self.tol,
                     monotone_survival=getattr(self, 'monotone_survival', False),
+                    training_backend=getattr(self, 'training_backend', 'reference'),
                 ).fit(
                     design,
                     labels_full,
@@ -1259,6 +1347,9 @@ class FusedResidualCERMRegressor:
             ),
             "selection_mode": "large_n_shared_holdout",
             "calibration_rows": int(len(calibration)),
+            "screening": getattr(view, "_screening_stats_", None),
+            "warm_started_candidates": warm_started_candidates,
+            "objective_backend": None if self.head_ is None else self.head_.objective_backend_,
             "adaptive_resolution_caps": None if self.selected_kind_ != "fused" or self._resolution_caps_ is None else tuple(map(int, self._resolution_caps_)),
             "evaluation_rows": int(len(evaluation)),
             "selection_adapter_fold_local": raw_X is not None,
@@ -1290,6 +1381,7 @@ class FusedResidualCERMRegressor:
             max_iter=self.max_iter,
             tol=self.tol,
             monotone_survival=getattr(self, 'monotone_survival', False),
+            training_backend=getattr(self, 'training_backend', 'reference'),
         )
 
     def _fit_small_n(
@@ -1420,6 +1512,7 @@ class FusedResidualCERMRegressor:
             "unavailable_folds": unavailable_folds,
             "selection_adapter_fold_local": raw_X is not None,
             "gamma_policy": "fixed_unit",
+            "objective_backend": None if self.raw_correction_ is None else self.raw_correction_.head_.objective_backend_,
             "final_solver_converged": None if self.raw_correction_ is None else bool(self.raw_correction_.head_.optimize_result_.success),
             "fold_gammas": tuple(float(value) for value in fold_gammas),
             "threshold_binary_solves": 0,
@@ -1442,6 +1535,8 @@ class FusedResidualCERMRegressor:
             y,
             sample_weight,
         )
+        self._screening_stats_ = None
+        self._resolution_caps_ = None
         matrix = self._fit_input_adapter(X_fit, y_array, weight_array)
         raw_X = X_fit if isinstance(X_fit, pd.DataFrame) and self.adapter_ is not None else None
         if len(y_array) <= self.small_n_threshold:
@@ -1455,6 +1550,7 @@ class FusedResidualCERMRegressor:
         self.fit_diagnostics_["typed_adapter"] = self.adapter_ is not None
         self.fit_diagnostics_["monotone_survival"] = getattr(self, "monotone_survival", False)
         self.fit_diagnostics_["adaptive_state_resolution"] = getattr(self, "adaptive_state_resolution", False)
+        self.fit_diagnostics_["training_backend_requested"] = getattr(self, "training_backend", "reference")
         return result
 
     def predict_survival(self, X) -> np.ndarray:
