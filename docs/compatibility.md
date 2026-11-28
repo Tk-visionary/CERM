@@ -1,6 +1,6 @@
 # Compatibility policy
 
-CERM 1.0.0a1 targets Python 3.10–3.13 and scikit-learn 1.6–1.x. The public CI matrix is the authoritative tested range for release revisions.
+CERM 1.0.1a1 targets Python 3.10–3.13 and scikit-learn 1.6–1.x. The public CI matrix is the authoritative tested range for release revisions.
 
 Public scikit-learn APIs are preferred. The optional optimized binary
 LIBLINEAR operator accesses a private extension through `cerm._compat`; an ABI
@@ -46,7 +46,7 @@ metadata, `cerm-regression-adapter-ir-v1`, and the architecture-specific,
 pickle-free `cerm-compiled-regression-v2` format. The loader retains read
 compatibility with experimental compiled regression v1. `PortableRegressionProgram` can execute
 checked regression JSON/NPZ exports without joblib. These alpha formats may
-change before 1.0.
+change before a stable release.
 
 Compiled binary program v1 and compiled regression v1 remain loadable for
 alpha-stage backward compatibility. Embedding adapters and unusual custom

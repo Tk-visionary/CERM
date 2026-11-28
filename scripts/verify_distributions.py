@@ -14,7 +14,9 @@ import zipfile
 from packaging.metadata import Metadata
 
 EXPECTED_NAME = "CERM"
-EXPECTED_VERSION = "1.0.0a1"
+from check_package import read_version
+
+EXPECTED_VERSION = read_version()
 THIRD_PARTY_LICENSE_SUFFIXES = {
     "/THIRD_PARTY_NOTICES.md",
     "/LIBLINEAR-BSD-3-Clause.txt",
@@ -103,6 +105,15 @@ def verify_sdist(path: Path) -> None:
     with tarfile.open(path, "r:gz") as archive:
         names = set(archive.getnames())
         _require_suffixes(names, required_suffixes, "sdist")
+        metadata_files = [name for name in names if name.count("/") == 1 and name.endswith("/PKG-INFO")]
+        if len(metadata_files) != 1:
+            raise RuntimeError("sdist must contain one top-level PKG-INFO")
+        metadata_file = archive.extractfile(metadata_files[0])
+        if metadata_file is None:
+            raise RuntimeError("sdist metadata is not readable")
+        metadata = Metadata.from_email(metadata_file.read(), validate=True)
+        if metadata.name != EXPECTED_NAME or str(metadata.version) != EXPECTED_VERSION:
+            raise RuntimeError(f"unexpected sdist identity: {metadata.name} {metadata.version}")
         if any("/__pycache__/" in name or name.endswith(".pyc") for name in names):
             raise RuntimeError("sdist contains generated Python cache files")
         leaked = [name for name in names if any(fragment in f"/{name}" for fragment in forbidden_fragments)]

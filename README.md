@@ -60,8 +60,8 @@ To install the initial public alpha release:
 python -m pip install CERM==1.0.0a1
 ```
 
-For an unreleased source checkout (documentation in a development branch may
-describe changes not yet on PyPI):
+The current source checkout is 1.0.1a1. Source versions may be ahead of
+the published PyPI distribution. To use the current source checkout:
 
 ```bash
 git clone https://github.com/Tk-visionary/CERM.git

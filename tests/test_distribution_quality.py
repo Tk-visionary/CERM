@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_version_is_single_sourced():
     assert cerm.__version__ == CERMClassifier.VERSION
-    assert cerm.__version__ == "1.0.0a1"
+    assert f'version: "{cerm.__version__}"' in (ROOT / "CITATION.cff").read_text()
+    assert f'## {cerm.__version__}' in (ROOT / "CHANGELOG.md").read_text().splitlines()
     assert "dynamic = [\"version\"]" in (ROOT / "pyproject.toml").read_text()
 
 

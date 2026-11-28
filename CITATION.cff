@@ -5,7 +5,7 @@ type: software
 authors:
   - family-names: "Kawahara"
     given-names: "Taishi"
-version: "1.0.0a1"
+version: "1.0.1a1"
 license: "Apache-2.0"
 repository-code: "https://github.com/Tk-visionary/CERM"
 url: "https://github.com/Tk-visionary/CERM"

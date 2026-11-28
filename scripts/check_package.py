@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import py_compile
+import re
 import tempfile
 from pathlib import Path
 
@@ -80,8 +81,14 @@ def main() -> None:
         fail("setuptools version source is inconsistent")
 
     version = read_version()
-    if version != "1.0.0a1":
+    # Validate the canonical public alpha/version spelling, rather than
+    # forcing each new version to edit a second version constant.
+    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:(?:a|b|rc)(0|[1-9][0-9]*))?", version):
         fail(f"unexpected release version: {version}")
+    if f'version: "{version}"' not in (ROOT / "CITATION.cff").read_text(encoding="utf-8"):
+        fail("CITATION.cff version mismatch")
+    if not re.search(rf"(?m)^## {re.escape(version)}$", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")):
+        fail("missing current changelog entry")
 
     for research_dir in (ROOT / "benchmarks", ROOT / "undr", ROOT / "docs" / "research"):
         if research_dir.exists():

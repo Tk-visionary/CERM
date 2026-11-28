@@ -12,8 +12,9 @@ python -m pip install --pre CERM
 ```
 
 To reproduce the initial public release, use `python -m pip install CERM==1.0.0a1`.
-Documentation in a development checkout can describe changes that have not yet
-been published to PyPI; install the corresponding source revision to use them.
+The current source checkout is 1.0.1a1. Source versions and documentation
+may describe changes not yet published to PyPI; install the corresponding
+source revision to use them.
 
 Verify the environment with:
 
