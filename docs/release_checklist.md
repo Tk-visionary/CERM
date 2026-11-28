@@ -12,11 +12,13 @@
    are absent from the library repository and maintained in the separate
    research workspace.
 6. Run `python scripts/check_public_api.py` to verify live constructor signatures,
-   semantic aliases, `[project.urls]`, citation metadata, and the current-version
+   semantic aliases, all top-level exports and documented member signatures,
+   `[project.urls]`, citation metadata, and the current-version
    changelog heading.
 7. Run `python scripts/check_documentation.py` and
    `python -m mkdocs build --strict`.
-8. Run `python -m pytest --cov=cerm`.
+8. Run `python -m pytest --cov=cerm`, including executable Python documentation
+   examples and syntax checks of POSIX shell fences.
 9. Run `python scripts/run_estimator_checks.py`.
 10. Run `python scripts/check_runtime_dependencies.py`.
 11. Run `python scripts/check_package.py`, then remove generated caches before

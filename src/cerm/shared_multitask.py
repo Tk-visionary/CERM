@@ -1882,14 +1882,12 @@ class SharedFiniteStateProgram:
             "cerm-shared-program-v2",
         }:
             raise ValueError("unsupported shared program format")
+        from .io import _verify_record, verify_export
+
+        manifest = verify_export(manifest_path)
+
         def verify(record):
-            path = manifest_path.parent / record["file"]
-            payload = path.read_bytes()
-            if len(payload) != int(record["bytes"]):
-                raise ValueError(f"byte-count mismatch for {path.name}")
-            if hashlib.sha256(payload).hexdigest() != record["sha256"]:
-                raise ValueError(f"SHA-256 mismatch for {path.name}")
-            return path
+            return _verify_record(manifest_path.parent, record)
         model = SharedFiniteStateModel.load_ir(
             verify(manifest["model"]["json"]),
             verify(manifest["model"]["npz"]),
@@ -2024,12 +2022,12 @@ class CompiledSharedFiniteStateProgram:
             raise ValueError("unsupported compiled shared program format")
         if manifest.get("machine") != platform.machine() or manifest.get("system") != platform.system():
             raise RuntimeError("compiled shared program targets a different platform")
+        from .io import _verify_record, verify_export
+
+        manifest = verify_export(manifest_path)
+
         def verify(record):
-            path = manifest_path.parent / record["file"]
-            payload = path.read_bytes()
-            if len(payload) != int(record["bytes"]) or hashlib.sha256(payload).hexdigest() != record["sha256"]:
-                raise ValueError(f"artifact verification failed: {path.name}")
-            return path
+            return _verify_record(manifest_path.parent, record)
         library = verify(manifest["library"])
         runtime = json.loads(verify(manifest["runtime"]).read_text(encoding="utf-8"))
         adapter_record = manifest.get("adapter")

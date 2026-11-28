@@ -193,6 +193,16 @@ def fit_ridge_lsqr_alpha_path_exact(
             np.empty(0, dtype=np.int32),
         )
 
+    # An intercept-only candidate is well-defined even if every finite state
+    # column collapses; sklearn's check_array otherwise rejects the empty design.
+    if int(design.shape[1]) == 0:
+        intercept = float(np.average(y, weights=sample_weight))
+        return (
+            np.empty((len(alpha_array), 0), dtype=np.float64),
+            np.full(len(alpha_array), intercept, dtype=np.float64),
+            np.zeros(len(alpha_array), dtype=np.int32),
+        )
+
     try:
         from scipy.sparse import linalg as sparse_linalg
         from sklearn.linear_model._base import _preprocess_data, _rescale_data

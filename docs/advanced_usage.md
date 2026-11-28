@@ -1,6 +1,10 @@
 # Advanced usage and implementation notes
 
-This page preserves the detailed controls and implementation notes from the 0.6.1 quality build. Public API guarantees are limited to the symbols documented in `api_stability.md`.
+The examples on this page primarily use `CERMClassifier`. Historical finite-state
+Ridge and generalized estimators share some controls; the default fused
+`CERMRegressor` has a different constructor and deployment contract described
+in [fused regression](fused_regression.md). Historical implementation notes
+are not release benchmarks. See [API stability](api_stability.md).
 
 ## Intuitive model controls
 
@@ -27,6 +31,8 @@ parameter represents a recognizable source of model or search complexity.
 primary candidates from 15 to 9.
 
 ```python
+from cerm import CERMClassifier
+
 accurate = CERMClassifier(preset="accurate")
 balanced = CERMClassifier(preset="balanced")
 main_effects = CERMClassifier(interaction_order=1)
@@ -39,10 +45,12 @@ fixed_regularization = CERMClassifier(reg_lambda=5.0)
 ```
 
 The fitted `resolved_params_` records the concrete search profile, effective
-pair budget, interaction cap, regularization, and memory limit. Explicit
-legacy parameters (`pair_feature_limit`, `search_profile`, and
-`max_estimated_peak_memory_mb`) remain supported; the new names take precedence
-when both are supplied.
+pair budget, interaction cap, regularization, and memory limit. For the
+classifier, explicit `search_profile` overrides the preset and non-None
+`max_interaction_features` / `max_memory_mb` override the older
+`pair_feature_limit` / `max_estimated_peak_memory_mb` controls. This is distinct
+from convenience aliases such as `state_detail` and `feature_budget`, whose
+conflicting non-default values are rejected. See [validation errors](errors.md).
 
 `max_bins` is a real state-resolution control. Values 4, 8, and 16 build
 physical hierarchies `(4,)`, `(4, 8)`, and `(4, 8, 16)` respectively, and the
@@ -92,9 +100,11 @@ manifest = model.export("exported_model")
 verify_export(manifest)
 ```
 
-This remains a research package. Binary classification and dense inputs are the
-current public scope. See `docs/limitations.md`, `docs/compatibility.md`,
-`SECURITY.md`, and `docs/roadmap.md`.
+This remains an alpha research package. Dense binary, multiclass, multilabel,
+single-output and multi-output regression are supported with different
+execution and persistence boundaries. See [task support](tasks.md),
+[limitations](limitations.md), [compatibility](compatibility.md), and
+[security notes](security.md).
 
 ## Cache-aware hyperparameter search
 
@@ -141,9 +151,10 @@ model = CERMClassifier(
 )
 ```
 
-The current evidence bundle keeps this mode experimental because the targeted
-synthetic study found a quality regression tail without a compensating loss
-improvement. See `evidence/candidate_expansion/REPORT.md` in the bundle.
+A historical internal synthetic study found a quality regression tail without
+a compensating loss improvement. That study is not a published benchmark in
+this repository; the mode remains experimental under the
+[benchmark policy](benchmarking.md).
 
 ## Training-graph optimization
 

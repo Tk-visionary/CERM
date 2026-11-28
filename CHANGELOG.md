@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.0.1a1
+
+Development alpha following the initial public snapshot. A source version bump
+does not itself publish a new distribution to PyPI. The public estimator defaults
+remain unchanged; experimental options are not promoted by this update.
+
+### Reliability and correctness
+
+- Validate contained export paths, required artifact digests and sizes, nested
+  manifests and permitted native symbols. Treat native libraries and joblib as
+  trusted-code artifacts, not authenticated interchange.
+- Normalize invalid numeric parameters, remove committed backup sources, and
+  improve package hygiene.
+- Use selection-partition-local adapters for fused regression, separate
+  correction-scale calibration from validation selection, match the deployed
+  small-sample gate, and fall back for degenerate residual heads.
+- Guard residual optimization and record solver diagnostics.
+
+### Experimental statistical and computational improvements
+
+- Add optional monotone residual survival and adaptive numeric state resolution.
+- Add optional certified ordinal pair ranking, implicit state-code objectives,
+  shared-coordinate warm starts and native residual training.
+- Add a private interpolated-state research estimator and adaptive gate, with
+  shifted Ridge solvers, implicit tensor kernels, guarded binary64 score
+  certificates, large matrix-free refit error bounds and dispatched AVX2
+  kernels. These are not new public estimator or deployment contracts.
+- Document certificate assumptions and fallbacks; no universal performance or
+  cross-platform numerical-certification claim is made.
+
+### Documentation and validation
+
+- Correct estimator, parameter, persistence and task documentation; separate
+  private research notes from the public regression guide.
+- Check the live public API inventory, execute Python documentation examples,
+  syntax-check shell snippets, and connect mathematical guarantees to tests.
+- Explain model equations, optimization objectives and guarantee boundaries.
+- Replace an overly strict shared-native parity test threshold with a small
+  floating-point tolerance (four binary64 epsilons) plus class-label parity;
+  the reference/native prediction algorithms are unchanged.
+
+
 ## 1.0.0a1
 
 Initial public repository snapshot for CERM 1.0.0a1. PyPI publication is a separate release step.

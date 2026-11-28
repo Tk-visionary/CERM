@@ -1,95 +1,75 @@
 # Roadmap
 
-## P0 — statistical evidence
+This is a development roadmap, not a release certification or a schedule.
+The repository version may remain unchanged while a source checkout contains
+unreleased work. Research evidence and promotion decisions are tracked
+separately under the [benchmark policy](benchmarking.md).
 
-1. Freeze a 30+ task binary IID tabular benchmark.
-2. Run equal-wall-clock nested HPO against LightGBM, XGBoost, and CatBoost.
-3. Add real high-cardinality categorical tasks for Residual-Newton quotients.
-4. Report task-wise calibration, latency, bytes, and failure tails.
+## Implemented foundations and their boundaries
 
-## P0 — training architecture
+| Area | Current implementation | Remaining boundary |
+|---|---|---|
+| Regression | Fused residual V2 is the default; Ridge remains an explicit alternative. | Independent quality/cost-tail evaluation. |
+| Weighted tasks | Regression, binary, OVR multiclass and independent multilabel paths support weights with task-specific restrictions. | Shared weighted classification and unsupported adapter/calibration combinations. |
+| Deployment | Versioned binary, bundle, Ridge and fused artifacts; supported native paths. | Generalized heads, multi-output regression and interpolation do not have full portable/native contracts. |
+| Classifier scaling | Preflight budgets, stage diagnostics, bounded exact ranking memory, cached search proxy. | Quadratic exploration and peak-RSS calibration; proxy is not certified exhaustive equivalence. |
+| Fused residual training | Optional certified pair ranking, implicit code-bank objectives, warm starts and native kernels. | Weighted/unsupported ranking falls back; baseline/raw paths and dense threshold labels remain. |
+| Private interpolation | Implicit spline kernels, shifted solvers, guarded binary64 screening, matrix-free training/refit bounds and CPU-dispatched SIMD. | Research-only; large-grid evaluation, runtime and portability remain open. |
 
-1. Freeze a 30+ task fit-time benchmark with measured peak RSS. Structural
-   resource planning and stage timing are implemented in 0.5.7; broad task
-   calibration remains open.
-2. Prototype a true warm-start LIBLINEAR path through an explicit `init_sol`
-   backend; the current specialized operator removes preprocessing but does not
-   reuse solver iterates across C values.
-3. Connect the estimator-level G/H histogram cache to an official HPO driver.
-4. Expand calibration-aware final refitting beyond the four-task pilot.
-5. Make missing/category state selection jointly validated with the core.
-6. Replace fixed two-holdout selection only after repeated-CV evidence.
-7. Derive certified pair/block gain upper bounds so feature scaling can be
-   reduced without changing the exhaustive result.
-8. Add a segmented design protocol before an implicit semantic solver.
-9. Expand the 0.5.8 practical-profile validation from 11 datasets and three
-   seeds to a frozen 30+ task suite before considering any default change.
+See [limitations](limitations.md), [fused regression](fused_regression.md),
+and [interpolation implementation notes](interpolation.md) for the precise
+scope of these implementations.
 
-## P1 — Python library
+## P0: statistical evidence
 
-1. Extend the implemented regression `sample_weight` path to binary,
-   multiclass, multilabel, CRR, ranking, and block selection.
-2. Validate Huber, quantile, and Poisson generalized regression on frozen
-   heterogeneous real-data suites; add native and portable generalized heads
-   only after the statistical API stabilizes.
-3. Promote alpha regression and multiclass heads after broader task-level validation.
-4. Validate the experimental shared multiclass/multilabel representation on 30+ heterogeneous tasks before any default change.
-5. Validate the joint multinomial and conservative blended objectives on 30+ independent external real tasks before considering any default change; correlated-label alternatives remain later work.
-6. Promote semantic learner modules out of `_internal` behind stable protocols.
-7. Add a stable loader for exported semantic packages.
-8. Add persistent autotune cache keyed by model hash, CPU, compiler, and flags.
-9. Add thread controls and measured peak-RSS profiling.
-10. Add sparse and chunked `AdaptedBatch` inputs; 0.5.7 removes post-fit matrix
-   retention but fit still creates a transient dense adapted matrix.
-11. Calibrate resource-plan estimates against measured workloads and hardware.
+1. Freeze independent heterogeneous classification and regression benchmark
+   suites with immutable task identifiers, splits and tuning budgets.
+2. Compare against established tabular learners under equal wall-clock or
+   explicitly reported HPO budgets, with calibration, failure tails, latency,
+   memory and artifact sizes.
+3. Audit high-cardinality typed categories and distribution-head calibration,
+   including degenerate targets and small samples.
+4. Validate experimental shared multiclass/multilabel, generalized heads,
+   adaptive state resolution and interpolation before any further default
+   changes. Include negative results and the extra cost of selection gates.
 
-## P1 — internal program optimizer
+## P0: training architecture
 
-1. Keep exact semantic-to-execution equivalence as a property test.
-2. Add mixed int8/int16 allocation under a global logit-error budget.
-3. Add low-rank pair representations and measured hardware cost profiles.
-4. Fuse numeric missing and categorical maps into native execution.
+1. Improve large matrix-free convergence and pre-refinement certificates.
+   Compare actual full architecture grids and memory/time tradeoffs.
+2. Reduce interpolation and adaptive-gate fit costs without using external
+   test labels for model selection; extend independent validation.
+3. Extend supported fused pair screening to nonuniform weights and broader
+   candidates, and evaluate segmented/implicit representations for the
+   baseline, raw branch and classifier.
+4. Develop true warm-start LIBLINEAR C paths; current classifier design
+   sharing is not an iterative warm start.
+5. Calibrate resource budgets against measured peak RSS and CPU thread
+   allocation; add sparse/chunked input contracts only with explicit tests.
+6. Extend cache-aware classifier search, maintaining full-CV scores for
+   retained candidates and identifying any quality loss from proxy filtering.
 
-## Promotion gates
+## P1: Python and deployment contracts
 
-A feature moves from experimental to default only when it:
+1. Extend weighted classification to currently rejected combinations without
+   silently dropping weights.
+2. Develop portable/native generalized and multi-output regression heads and
+   interpolation IR only after their statistical contracts are stable.
+3. Improve stable semantic-package loading, schema validation and artifact
+   compatibility; treat checksums as integrity, not publisher authentication.
+4. Promote internal learners behind stable protocols where justified.
+5. Persist autotuning by model hash, CPU, compiler and flags.
+6. Validate optimized/native error bounds across supported platforms,
+   including scalar fallbacks for optional SIMD.
+7. Investigate mixed int8/int16 allocation, compact pair representations and
+   measured hardware cost profiles.
 
-- improves or preserves task-wise risk under repeated CV;
-- has a stable fallback;
-- preserves semantic/optimized equivalence;
-- passes package tests and sklearn estimator checks;
-- has measured fit, prediction, memory, and artifact effects.
+## Promotion and release gates
 
-## Cache-aware search status
-
-`CERMSearchCV` is implemented for grids whose cache-compatible dimensions are
-`ranking_l2` and `max_interaction_features`. The final score always comes from full
-cross-validation. Current 32-candidate validation retained the exhaustive best
-candidate while reducing full fits by 78%, but broad task-level validation is
-still required before making prefiltering the default in all search workflows.
-
-Next search extensions:
-
-- reuse adapter and quotient-state construction across structural groups;
-- add successive-halving budgets for expensive calibration and cross-fitted selection;
-- support multiple scorers and callable refit policies;
-- persist fold caches by dataset/schema hash;
-- integrate equal-wall-clock baseline search drivers.
-
-
-## Resource-scaling status
-
-Version 0.5.7 implements conservative preflight plans, default fail-fast
-budgets, SearchCV full-fit caps, ephemeral adapted matrices, and adaptive exact
-ranking memory. These controls make explosive requests visible and rejectable,
-but they do not remove the underlying quadratic pair/block complexity. The next
-architecture milestone is a certified screening layer followed by a segmented
-or implicit solver representation.
-
-## After 0.6.0 scaling controls
-
-- Task-adaptive or certified safe choices for state resolution and feature/row reduction.
-- Supervised feature screening or repeated subspaces to reduce colsample tail risk.
-- Arbitrary nested bin schedules beyond 4/8/16 after IR versioning.
-- Explicit nested-parallelism and thread-pool policy.
-- Solver iteration/time diagnostics and a warm-start SolveGraph.
+A change from experimental to default requires a documented task-wise
+quality and resource comparison, a stable fallback, supported deployment
+parity where applicable, estimator/package checks, and a reproducible
+research record. A pilot on a few datasets is not a general promotion
+result. Run the full supported-platform CI matrix before a release; see
+[release checklist](release_checklist.md). No unimplemented or untested
+roadmap item is a public API commitment.

@@ -6,19 +6,45 @@ from pathlib import Path
 from typing import Any
 
 
+def _contained_path(base: Path, name: str) -> Path:
+    """Resolve an artifact without allowing absolute paths or directory escapes."""
+    if not isinstance(name, str) or not name:
+        raise ValueError("artifact path must be a non-empty relative string")
+    relative = Path(name)
+    if relative.is_absolute() or ".." in relative.parts:
+        raise ValueError("artifact path escapes export directory")
+    root = base.resolve()
+    candidate = root / relative
+    path = candidate.resolve()
+    if not path.is_relative_to(root):
+        raise ValueError("artifact path escapes export directory")
+    if any((root / Path(*relative.parts[:i])).is_symlink() for i in range(1, len(relative.parts) + 1)):
+        raise ValueError("artifact symlinks are not supported")
+    return path
+
+
 def _verify_record(base: Path, record: dict[str, Any]) -> Path:
-    if not isinstance(record, dict) or "file" not in record:
-        raise ValueError("invalid artifact record")
-    artifact = base / record["file"]
+    if not isinstance(record, dict) or not {"file", "bytes", "sha256"} <= record.keys():
+        raise ValueError("artifact record requires file, bytes and sha256")
+    artifact = _contained_path(base, record["file"])
+    size = record["bytes"]
+    digest = record["sha256"]
+    if type(size) is not int or size < 0:
+        raise ValueError("artifact byte count must be a non-negative integer")
+    if not isinstance(digest, str) or len(digest) != 64 or any(
+        char not in "0123456789abcdef" for char in digest
+    ):
+        raise ValueError("invalid artifact SHA-256")
     if not artifact.is_file():
         raise FileNotFoundError(f"referenced artifact not found: {artifact}")
-    payload = artifact.read_bytes()
-    if "bytes" in record and len(payload) != int(record["bytes"]):
+    if artifact.stat().st_size != size:
         raise ValueError(f"byte-count mismatch for {artifact.name}")
-    if "sha256" in record:
-        digest = hashlib.sha256(payload).hexdigest()
-        if digest != record["sha256"]:
-            raise ValueError(f"SHA-256 mismatch for {artifact.name}")
+    hasher = hashlib.sha256()
+    with artifact.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    if hasher.hexdigest() != digest:
+        raise ValueError(f"SHA-256 mismatch for {artifact.name}")
     return artifact
 
 
@@ -32,13 +58,13 @@ def _verify_model_adapter_sections(manifest_path: Path, manifest: dict[str, Any]
     adapter = manifest.get("adapter")
     if adapter is None:
         return
+    if not isinstance(adapter, dict):
+        raise ValueError("invalid adapter section")
     if adapter.get("source") == "bundle-shared-adapter":
         return
     if "file" in adapter:
         _verify_record(base, adapter)
         return
-    if not isinstance(adapter, dict):
-        raise ValueError("invalid adapter section")
     artifact_records = {
         key: record
         for key, record in adapter.items()
@@ -58,12 +84,34 @@ def verify_export(path: str | Path) -> dict[str, Any]:
     task-neutral bundle.
     """
 
-    path = Path(path)
+    return _verify_export(Path(path), frozenset())
+
+
+def _verify_export(path: Path, ancestors: frozenset[Path]) -> dict[str, Any]:
     manifest_path = path / "manifest.json" if path.is_dir() else path
+    if manifest_path.is_symlink():
+        raise ValueError("manifest symlinks are not supported")
+    manifest_path = manifest_path.resolve()
+    if manifest_path in ancestors or len(ancestors) >= 32:
+        raise ValueError("cyclic or excessively nested export manifest")
+    ancestors = ancestors | {manifest_path}
     if not manifest_path.is_file():
         raise FileNotFoundError(f"CERM manifest not found: {manifest_path}")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError("manifest must be an object")
     format_name = manifest.get("format")
+    symbols = {
+        "cerm-compiled-program-v1": {"cerm_predict", "cerm_graph_predict"},
+        "cerm-compiled-program-v2": {"cerm_predict", "cerm_graph_predict"},
+        "cerm-compiled-regression-v1": {"cerm_regression_predict"},
+        "cerm-compiled-regression-v2": {"cerm_regression_predict"},
+        "cerm-compiled-shared-program-v1": {"cerm_shared_predict"},
+    }
+    if format_name in symbols and "symbol" in manifest:
+        symbol = manifest["symbol"]
+        if not isinstance(symbol, str) or symbol not in symbols[format_name]:
+            raise ValueError("unsupported native predictor symbol")
 
     if format_name in {
         "cerm-python-package-v2",
@@ -117,13 +165,15 @@ def verify_export(path: str | Path) -> dict[str, Any]:
         for expected_index, head in enumerate(heads):
             if int(head.get("index", -1)) != expected_index:
                 raise ValueError("compiled bundle head indices must be contiguous")
-            child_manifest = base / head["directory"] / head["manifest"]
+            child_manifest = _contained_path(
+                _contained_path(base, head["directory"]), head["manifest"]
+            )
             payload = child_manifest.read_bytes()
             if hashlib.sha256(payload).hexdigest() != head["manifest_sha256"]:
                 raise ValueError(
                     f"compiled head manifest SHA-256 mismatch for head {expected_index}"
                 )
-            verify_export(child_manifest)
+            _verify_export(child_manifest, ancestors)
         return manifest
 
     if format_name in {"cerm-compiled-regression-v1", "cerm-compiled-regression-v2"}:
@@ -162,11 +212,13 @@ def verify_export(path: str | Path) -> dict[str, Any]:
         for expected_index, head in enumerate(heads):
             if int(head.get("index", -1)) != expected_index:
                 raise ValueError("program bundle head indices must be contiguous")
-            child_manifest = manifest_path.parent / head["directory"] / head["manifest"]
+            child_manifest = _contained_path(
+                _contained_path(manifest_path.parent, head["directory"]), head["manifest"]
+            )
             payload = child_manifest.read_bytes()
             if hashlib.sha256(payload).hexdigest() != head["manifest_sha256"]:
                 raise ValueError(f"head manifest SHA-256 mismatch for head {expected_index}")
-            verify_export(child_manifest)
+            _verify_export(child_manifest, ancestors)
         return manifest
 
     raise ValueError(f"unsupported CERM export format: {format_name!r}")

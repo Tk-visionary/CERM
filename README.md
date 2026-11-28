@@ -29,7 +29,8 @@ ensemble.
 ## Highlights
 
 - **Familiar API.** Classification and regression estimators follow the normal
-  scikit-learn `fit`, `predict`, and `predict_proba` workflow.
+  scikit-learn `fit` and `predict` workflow, with `predict_proba` for
+  classification.
 - **Fused regression by default.** `CERMRegressor` uses fused residual V2: a
   finite-state mean baseline plus gated residual-distribution correction. The
   previous finite-state Ridge estimator is retained as `CERMRidgeRegressor`.
@@ -53,13 +54,14 @@ CERM is currently published as an alpha release:
 python -m pip install --pre CERM
 ```
 
-To install the exact current release:
+To install the initial public alpha release:
 
 ```bash
 python -m pip install CERM==1.0.0a1
 ```
 
-For an unreleased source checkout:
+The current source checkout is 1.0.1a1. Source versions may be ahead of
+the published PyPI distribution. To use the current source checkout:
 
 ```bash
 git clone https://github.com/Tk-visionary/CERM.git
@@ -134,12 +136,12 @@ estimators. See [task support](docs/tasks.md).
 Estimator families intentionally do not share a fake universal HPO vocabulary.
 Use `get_tunable_params(model)` for the active estimator.
 
-For default fused regression:
+For default fused regression (a separate, not-yet-fitted configuration):
 
 ```python
 from cerm import CERMRegressor
 
-model = CERMRegressor(
+configured_regressor = CERMRegressor(
     n_bins=10,
     max_bins=16,
     max_features=24,
@@ -161,6 +163,8 @@ for execution limits, and `get_convenience_params(model)` for the compatibility
 alias view. See [parameters](docs/parameters.md).
 
 ## Inspect what CERM fitted
+
+The following examples use the fitted classifier from Quick start.
 
 ```python
 from cerm import inspect_model, feature_table, interaction_table, structure_table

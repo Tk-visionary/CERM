@@ -13,7 +13,8 @@ The package tests and CI are designed to support claims such as:
 - semantic, optimized, exported, and native paths satisfy their documented
   equivalence or error-bound checks where implemented;
 - wheel/sdist metadata, installation, and package hygiene are reproducible;
-- supported Python and operating-system CI jobs pass for the release revision.
+- the supported Python and operating-system matrix is checked by full CI
+  when that workflow has actually been run on the release revision.
 
 These checks are not evidence of general predictive or systems superiority over
 other tabular learners.

@@ -263,6 +263,97 @@ class NativeTrainingCore:
             ]
             self._weighted_quantile.restype = ctypes.c_int
 
+        # Optional extension: old ABI-v2 wheels remain loadable.
+        self._fused_threshold = getattr(self._library, "cerm_fused_threshold_objective_f64", None)
+        if self._fused_threshold is not None:
+            self._fused_threshold.argtypes = [
+                double_p, int32_p, int32_p,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, int32_p, ctypes.c_int,
+                double_p, double_p, ctypes.c_int, ctypes.c_int,
+                double_p, double_p, ctypes.c_double, double_p, double_p,
+            ]
+            self._fused_threshold.restype = ctypes.c_int
+
+        self._fused_codes = getattr(self._library, "cerm_fused_threshold_codes_f64", None)
+        if self._fused_codes is not None:
+            self._fused_codes.argtypes = [
+                int32_p, ctypes.c_int, ctypes.c_int, int32_p, int32_p, int32_p, ctypes.c_int,
+                double_p, double_p, ctypes.c_int, ctypes.c_int,
+                double_p, double_p, ctypes.c_double, double_p, double_p,
+            ]
+            self._fused_codes.restype = ctypes.c_int
+
+        self._interpolated_kernel = getattr(self._library, "cerm_interpolated_kernel_f64", None)
+        if self._interpolated_kernel is not None:
+            self._interpolated_kernel.argtypes = [
+                int32_p, double_p, ctypes.c_int, int32_p, double_p, ctypes.c_int,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, double_p,
+            ]
+            self._interpolated_kernel.restype = ctypes.c_int
+        self._interpolated_kernel_checked = getattr(self._library, "cerm_interpolated_kernel_checked_f64", None)
+        if self._interpolated_kernel_checked is not None:
+            self._interpolated_kernel_checked.argtypes = [
+                int32_p, double_p, ctypes.c_int, int32_p, double_p, ctypes.c_int,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, double_p,
+            ]
+            self._interpolated_kernel_checked.restype = ctypes.c_int
+        self._interpolated_dense_dot_abs = getattr(self._library, "cerm_interpolated_dense_dot_abs_f64", None)
+        if self._interpolated_dense_dot_abs is not None:
+            self._interpolated_dense_dot_abs.argtypes = [
+                double_p, ctypes.c_int, ctypes.c_int, double_p, double_p, double_p,
+            ]
+            self._interpolated_dense_dot_abs.restype = ctypes.c_int
+        self._interpolated_table_mv = getattr(self._library, "cerm_interpolated_table_mv_f64", None)
+        if self._interpolated_table_mv is not None:
+            self._interpolated_table_mv.argtypes = [
+                int32_p, double_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                int32_p, int32_p, int32_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                double_p, double_p,
+            ]
+            self._interpolated_table_mv.restype = ctypes.c_int
+
+        self._interpolated_table_normal = getattr(self._library, "cerm_interpolated_table_normal_f64", None)
+        if self._interpolated_table_normal is not None:
+            self._interpolated_table_normal.argtypes = [
+                int32_p, double_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                int32_p, int32_p, int32_p, ctypes.c_int, ctypes.c_int, double_p, double_p,
+            ]
+            self._interpolated_table_normal.restype = ctypes.c_int
+
+        self._interpolated_table_mv_abs = getattr(self._library, "cerm_interpolated_table_mv_abs_f64", None)
+        if self._interpolated_table_mv_abs is not None:
+            self._interpolated_table_mv_abs.argtypes = [
+                int32_p, double_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                int32_p, int32_p, int32_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                double_p, double_p, double_p,
+            ]
+            self._interpolated_table_mv_abs.restype = ctypes.c_int
+
+        self._interpolated_simd_lanes = getattr(self._library,"cerm_interpolated_simd_lanes",None)
+        if self._interpolated_simd_lanes is not None:
+            self._interpolated_simd_lanes.argtypes = []
+            self._interpolated_simd_lanes.restype = ctypes.c_int
+        for name,reference in (
+            ("_interpolated_kernel_checked_simd","_interpolated_kernel_checked"),
+            ("_interpolated_dense_dot_abs_simd","_interpolated_dense_dot_abs"),
+        ):
+            function = getattr(self._library,"cerm"+name+"_f64",None)
+            base = getattr(self,reference)
+            if function is not None and base is not None:
+                function.argtypes = base.argtypes
+                function.restype = ctypes.c_int
+            else:
+                function = None
+            setattr(self,name,function)
+
+        self._interpolated_binary64_ok = getattr(self._library, "cerm_interpolated_binary64_ok", None)
+        if self._interpolated_binary64_ok is not None:
+            self._interpolated_binary64_ok.argtypes = []
+            self._interpolated_binary64_ok.restype = ctypes.c_int
+
+    def interpolated_binary64_ok(self):
+        return self._interpolated_binary64_ok is not None and bool(self._interpolated_binary64_ok())
+
     @staticmethod
     def _ptr(array: np.ndarray, ctype):
         return array.ctypes.data_as(ctypes.POINTER(ctype))
@@ -924,6 +1015,210 @@ class NativeTrainingCore:
         )
         self._check_status(status, "quotient_pair_gains")
         return candidate_offsets, full, gain_a, gain_b, flags
+
+    def interpolated_simd_lanes(self):
+        return int(self._interpolated_simd_lanes()) if self._interpolated_simd_lanes is not None else 1
+
+    def interpolated_kernel(self, left, right, order, threads=1, *, checked=False, simd=True):
+        kernel = self._interpolated_kernel_checked if checked else self._interpolated_kernel
+        if checked and simd and self._interpolated_kernel_checked_simd is not None:
+            kernel = self._interpolated_kernel_checked_simd
+        if kernel is None:
+            raise TrainingCoreUnavailable("native core lacks requested interpolated kernel")
+        li, lv = left.indices, left.values
+        ri, rv = right.indices, right.values
+        nl, d, slots = li.shape
+        nr = ri.shape[0]
+        if ri.shape[1:] != (d, slots) or not np.array_equal(left.cards, right.cards):
+            raise ValueError("incompatible packed spline bases")
+        if not 1 <= order <= 3 or min(nl,nr) < 1:
+            raise ValueError("invalid kernel shape")
+        result = np.empty((order,nl,nr), dtype=np.float64)
+        ip, dp = ctypes.c_int32, ctypes.c_double
+        status = kernel(
+            self._ptr(li,ip), self._ptr(lv,dp), nl,
+            self._ptr(ri,ip), self._ptr(rv,dp), nr, d, slots, order,
+            int(left is right), int(threads), self._ptr(result,dp),
+        )
+        self._check_status(status, "interpolated_kernel")
+        return result
+
+    def interpolated_dense_dot_abs(self, matrix, vector, *, simd=True):
+        kernel = self._interpolated_dense_dot_abs
+        if simd and self._interpolated_dense_dot_abs_simd is not None:
+            kernel = self._interpolated_dense_dot_abs_simd
+        if kernel is None:
+            raise TrainingCoreUnavailable("native core lacks verified dense dot")
+        matrix = np.ascontiguousarray(matrix,dtype=np.float64)
+        vector = np.ascontiguousarray(vector,dtype=np.float64)
+        n,m = matrix.shape
+        if vector.shape!=(m,):
+            raise ValueError("verified dense dot shape mismatch")
+        out,absolute = np.empty(n),np.empty(n)
+        dp = ctypes.c_double
+        status = kernel(
+            self._ptr(matrix,dp),n,m,self._ptr(vector,dp),
+            self._ptr(out,dp),self._ptr(absolute,dp))
+        self._check_status(status,"interpolated_dense_dot_abs")
+        return out,absolute
+
+    def interpolated_table_mv(self, packed, blocks, offsets, vector, transpose=False):
+        if self._interpolated_table_mv is None:
+            raise TrainingCoreUnavailable("native core lacks interpolated table operator")
+        n,d,slots = packed.indices.shape
+        p = int(offsets[-1])
+        vector = np.ascontiguousarray(vector,dtype=np.float64)
+        if vector.shape != ((n,) if transpose else (p,)):
+            raise ValueError("interpolated table vector shape mismatch")
+        result = np.empty(p if transpose else n,dtype=np.float64)
+        ip,dp = ctypes.c_int32,ctypes.c_double
+        status = self._interpolated_table_mv(
+            self._ptr(packed.indices,ip), self._ptr(packed.values,dp), n,d,slots,
+            self._ptr(packed.cards,ip), self._ptr(blocks,ip), self._ptr(offsets,ip),
+            len(blocks),p,int(transpose),self._ptr(vector,dp),self._ptr(result,dp),
+        )
+        self._check_status(status,"interpolated_table_mv")
+        return result
+
+    def interpolated_table_mv_abs(self, packed, blocks, offsets, vector, transpose=False):
+        if self._interpolated_table_mv_abs is None:
+            return (self.interpolated_table_mv(packed,blocks,offsets,vector,transpose),
+                    self.interpolated_table_mv(packed,blocks,offsets,np.abs(vector),transpose))
+        n,d,slots = packed.indices.shape
+        p = int(offsets[-1])
+        vector = np.ascontiguousarray(vector,dtype=np.float64)
+        if vector.shape!=((n,) if transpose else (p,)):
+            raise ValueError("interpolated verified dot vector shape mismatch")
+        result = np.empty(p if transpose else n,dtype=np.float64)
+        absolute = np.empty_like(result)
+        ip,dp = ctypes.c_int32,ctypes.c_double
+        status = self._interpolated_table_mv_abs(
+            self._ptr(packed.indices,ip),self._ptr(packed.values,dp),n,d,slots,
+            self._ptr(packed.cards,ip),self._ptr(blocks,ip),self._ptr(offsets,ip),
+            len(blocks),p,int(transpose),self._ptr(vector,dp),
+            self._ptr(result,dp),self._ptr(absolute,dp),
+        )
+        self._check_status(status,"interpolated_table_mv_abs")
+        return result,absolute
+
+    def interpolated_table_normal(self, packed, blocks, offsets, vector):
+        if self._interpolated_table_normal is None:
+            raise TrainingCoreUnavailable("native core lacks fused interpolated normal operator")
+        n,d,slots = packed.indices.shape
+        p = int(offsets[-1])
+        vector = np.ascontiguousarray(vector,dtype=np.float64)
+        if vector.shape!=(p,):
+            raise ValueError("interpolated normal vector shape mismatch")
+        result = np.empty(p,dtype=np.float64)
+        ip,dp = ctypes.c_int32,ctypes.c_double
+        status = self._interpolated_table_normal(
+            self._ptr(packed.indices,ip),self._ptr(packed.values,dp),n,d,slots,
+            self._ptr(packed.cards,ip),self._ptr(blocks,ip),self._ptr(offsets,ip),
+            len(blocks),p,self._ptr(vector,dp),self._ptr(result,dp),
+        )
+        self._check_status(status,"interpolated_table_normal")
+        return result
+
+    def _fused_codes_objective(self, design, target, basis, l2, weights):
+        if self._fused_codes is None:
+            raise TrainingCoreUnavailable("native core lacks state-code objective extension")
+        n, width = design.codes.shape
+        target = np.ascontiguousarray(target, dtype=np.float64)
+        basis = np.ascontiguousarray(basis, dtype=np.float64)
+        if (target.ndim != 2 or basis.ndim != 2 or target.shape[0] != n
+                or target.shape[1] != basis.shape[0] or n == 0):
+            raise ValueError("native state-code objective shape mismatch")
+        thresholds, rank = basis.shape
+        if max(n, width, design.shape[1], thresholds, rank,
+               int(design.cardinalities.max(initial=0))) > np.iinfo(np.int32).max:
+            raise TrainingCoreUnavailable("native state-code objective exceeds int32 bounds")
+        if design.codes.size and (design.codes.min() < 0 or design.codes.max() > np.iinfo(np.int32).max):
+            raise TrainingCoreUnavailable("native state-code values exceed int32 bounds")
+        codes = np.ascontiguousarray(design.codes, dtype=np.int32)
+        columns = np.ascontiguousarray(design.columns, dtype=np.int32)
+        cards = np.ascontiguousarray(design.cardinalities[design.columns], dtype=np.int32)
+        offsets = np.ascontiguousarray(design.offsets, dtype=np.int32)
+        scale = (np.full(n, 1.0/(n*thresholds)) if weights is None else
+                 np.ascontiguousarray(np.asarray(weights, dtype=np.float64)/(float(np.sum(weights))*thresholds)))
+        if scale.shape != (n,) or not np.isfinite(scale).all() or np.any(scale < 0):
+            raise ValueError("native state-code objective weight mismatch")
+
+        def evaluate(theta):
+            theta = np.ascontiguousarray(theta, dtype=np.float64)
+            if theta.shape != (1 + rank + design.shape[1]*rank,):
+                raise ValueError("native state-code parameter layout mismatch")
+            loss = np.empty(1, dtype=np.float64)
+            gradient = np.empty_like(theta)
+            ip = ctypes.c_int32
+            dp = ctypes.c_double
+            status = self._fused_codes(
+                self._ptr(codes, ip), n, width, self._ptr(columns, ip),
+                self._ptr(cards, ip), self._ptr(offsets, ip), len(columns),
+                self._ptr(target, dp), self._ptr(basis, dp), thresholds, rank,
+                self._ptr(scale, dp), self._ptr(theta, dp), float(l2),
+                self._ptr(loss, dp), self._ptr(gradient, dp),
+            )
+            self._check_status(status, "fused_threshold_codes")
+            return float(loss[0]), gradient
+
+        return evaluate
+
+    def fused_threshold_objective(self, design, target, basis, l2, weights=None):
+        """Prepare a bounded-workspace native loss/gradient callable."""
+        from scipy import sparse
+        from .cerm_threshold_objective import ImplicitColumnDesign, StateCodeDesign
+
+        if isinstance(design, StateCodeDesign):
+            return self._fused_codes_objective(design, target, basis, l2, weights)
+        if self._fused_threshold is None:
+            raise TrainingCoreUnavailable("native core lacks fused_threshold extension")
+        if isinstance(design, ImplicitColumnDesign):
+            matrix, columns = design.base, design.columns
+        else:
+            matrix = sparse.csr_matrix(design, dtype=np.float64, copy=False)
+            columns = np.arange(matrix.shape[1], dtype=np.int64)
+        matrix = sparse.csr_matrix(matrix, dtype=np.float64, copy=False)
+        if matrix.indices.dtype != np.int32 or matrix.indptr.dtype != np.int32:
+            raise TrainingCoreUnavailable("native fused objective requires int32 CSR indices")
+        n, width = matrix.shape
+        target = np.ascontiguousarray(target, dtype=np.float64)
+        basis = np.ascontiguousarray(basis, dtype=np.float64)
+        if target.ndim != 2 or basis.ndim != 2 or target.shape[0] != n or target.shape[1] != basis.shape[0] or n == 0:
+            raise ValueError("native fused objective shape mismatch")
+        thresholds, rank = basis.shape
+        selected = len(columns)
+        if max(n, width, matrix.nnz, thresholds, rank, selected) > np.iinfo(np.int32).max:
+            raise TrainingCoreUnavailable("native fused objective exceeds int32 bounds")
+        mapping = np.full(width, -1, dtype=np.int32)
+        mapping[columns] = np.arange(selected, dtype=np.int32)
+        if weights is None:
+            scale = np.full(n, 1.0 / (n * thresholds), dtype=np.float64)
+        else:
+            weights = np.asarray(weights, dtype=np.float64)
+            scale = np.ascontiguousarray(weights / (float(weights.sum()) * thresholds))
+        if scale.shape != (n,) or not np.isfinite(scale).all() or np.any(scale < 0):
+            raise ValueError("native fused objective weight mismatch")
+
+        def evaluate(theta):
+            theta = np.ascontiguousarray(theta, dtype=np.float64)
+            if theta.shape != (1 + rank + selected * rank,):
+                raise ValueError("native fused objective parameter layout mismatch")
+            loss = np.empty(1, dtype=np.float64)
+            grad = np.empty_like(theta)
+            status = self._fused_threshold(
+                self._ptr(matrix.data, ctypes.c_double),
+                self._ptr(matrix.indices, ctypes.c_int32),
+                self._ptr(matrix.indptr, ctypes.c_int32),
+                n, width, matrix.nnz, self._ptr(mapping, ctypes.c_int32), selected,
+                self._ptr(target, ctypes.c_double), self._ptr(basis, ctypes.c_double),
+                thresholds, rank, self._ptr(scale, ctypes.c_double),
+                self._ptr(theta, ctypes.c_double), float(l2),
+                self._ptr(loss, ctypes.c_double), self._ptr(grad, ctypes.c_double),
+            )
+            self._check_status(status, "fused_threshold_objective")
+            return float(loss[0]), grad
+
+        return evaluate
 
     def weighted_quantile(
         self,

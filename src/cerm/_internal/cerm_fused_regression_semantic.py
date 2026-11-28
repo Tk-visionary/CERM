@@ -16,8 +16,11 @@ from typing import Any, Mapping
 
 import numpy as np
 
+from .cerm_survival import project_survival
+
 
 _MODEL_FORMAT = "cerm-fused-residual-regression-v1"
+_MONOTONE_MODEL_FORMAT = "cerm-fused-residual-regression-v2"
 _PACKAGE_FORMAT = "cerm-python-package-v3"
 _KINDS = {"current_mean", "fused", "raw_fused"}
 
@@ -211,6 +214,7 @@ def _extract_head(head) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
         "upper": float(head.upper_),
         "rank": int(head.threshold_basis_dim_),
         "n_thresholds": int(len(thresholds)),
+        "survival_projection": "pava-v1" if getattr(head, "monotone_survival", False) else "none",
     }
     arrays = {
         "thresholds": thresholds,
@@ -250,6 +254,8 @@ def semantic_program_from_fused_regressor(model) -> "FusedRegressionSemanticProg
         representation = model.representation_
         head = model.head_
         head_metadata, head_arrays = _extract_head(head)
+        if head_metadata["survival_projection"] == "pava-v1":
+            metadata["format"] = _MONOTONE_MODEL_FORMAT
         feature_idx = np.asarray(representation.feature_idx, dtype=np.int32)
         pairs = np.asarray(representation.pairs, dtype=np.int32).reshape(-1, 2)
         fine_pairs = np.asarray(
@@ -310,6 +316,8 @@ def semantic_program_from_fused_regressor(model) -> "FusedRegressionSemanticProg
         raw = model.raw_correction_
         head = raw.head_
         head_metadata, head_arrays = _extract_head(head)
+        if head_metadata["survival_projection"] == "pava-v1":
+            metadata["format"] = _MONOTONE_MODEL_FORMAT
         pairs = np.asarray(raw.pairs_, dtype=np.int32).reshape(-1, 2)
         arrays["raw__pairs"] = pairs
         for resolution in raw.resolutions:
@@ -364,7 +372,7 @@ class FusedRegressionSemanticProgram:
         return str(self.metadata["selected_kind"])
 
     def validate(self) -> "FusedRegressionSemanticProgram":
-        if _require(self.metadata, "format") != _MODEL_FORMAT:
+        if _require(self.metadata, "format") not in {_MODEL_FORMAT, _MONOTONE_MODEL_FORMAT}:
             raise ValueError("unsupported fused regression IR format")
         if _require(self.metadata, "task_type") != "regression":
             raise ValueError("fused regression IR task_type must be regression")
@@ -455,6 +463,11 @@ class FusedRegressionSemanticProgram:
             _array(self.arrays, key)
 
     def _validate_head(self, prefix: str, metadata: Mapping[str, Any]) -> int:
+        projection = metadata.get("survival_projection", "none")
+        if projection not in {"none", "pava-v1"}:
+            raise ValueError("unsupported survival projection")
+        if projection == "pava-v1" and self.metadata["format"] != _MONOTONE_MODEL_FORMAT:
+            raise ValueError("monotone survival requires fused regression IR v2")
         rank = int(_require(metadata, "rank"))
         n_thresholds = int(_require(metadata, "n_thresholds"))
         if rank < 1 or n_thresholds < 1:
@@ -795,7 +808,11 @@ class FusedRegressionSemanticProgram:
     ) -> np.ndarray:
         basis = self.arrays[f"{prefix}threshold_basis"]
         intercept = float(self.arrays[f"{prefix}intercept"][0])
-        return _sigmoid(latent @ basis.T + intercept)
+        probability = _sigmoid(latent @ basis.T + intercept)
+        projection = head_metadata.get('survival_projection', 'none')
+        if projection not in {'none', 'pava-v1'}:
+            raise ValueError('unsupported survival projection')
+        return project_survival(probability) if projection == 'pava-v1' else probability
 
     def _shared_survival(self, matrix: np.ndarray) -> np.ndarray:
         codes = self._shared_codes(matrix)

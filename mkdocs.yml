@@ -7,6 +7,7 @@ nav:
   - Home: index.md
   - Getting started: getting_started.md
   - API reference: api_reference.md
+  - Public API contract: public_api_contract.md
   - Fused regression V2: fused_regression.md
   - Model inspection: inspection.md
   - Validation errors: errors.md
@@ -16,6 +17,9 @@ nav:
   - Task support: tasks.md
   - Advanced usage: advanced_usage.md
   - Architecture: architecture.md
+  - Model equations and algorithms: model_algorithms.md
+  - Mathematical guarantees: guarantees.md
+  - Private interpolation notes: interpolation.md
   - Limitations: limitations.md
   - API stability: api_stability.md
   - Compatibility: compatibility.md

@@ -1,4 +1,4 @@
-# Reproducing CERM 1.0.0a1
+# Reproducing CERM 1.0.1a1
 
 This repository contains the installable CERM library and its package/release
 validation. Research-scale experiments and external benchmark protocols are
@@ -36,9 +36,10 @@ python -m pytest
 python scripts/run_estimator_checks.py
 ```
 
-CI repeats the package tests on Linux, macOS, and Windows across the supported
-Python range, with separate coverage, estimator-check, lint, documentation, and
-distribution jobs.
+The full CI workflow targets Linux, macOS and Windows across the supported
+Python range, with separate coverage, estimator-check, lint, documentation and
+distribution jobs. Check the run status for the exact revision; the matrix is
+not a claim that every commit has been tested on every platform.
 
 ## 5. Build documentation
 
@@ -67,7 +68,7 @@ python -m venv "$CERM_DIST_DIR/fresh-wheel"
 "$CERM_DIST_DIR/fresh-wheel/bin/python" scripts/smoke_install.py
 ```
 
-The distribution metadata must identify the project as `CERM 1.0.0a1` and the
+The distribution metadata must identify the project as `CERM 1.0.1a1` and the
 license expression as `Apache-2.0`.
 
 ## Research reproduction

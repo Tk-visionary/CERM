@@ -41,7 +41,7 @@ uses explicit estimator identities:
 
 | Parameter | Default | Meaning |
 |---|---:|---|
-| `n_bins` | 10 | Residual-survival threshold bins used by V2. |
+| `n_bins` | 10 | Residual quantile-bin budget; at most n_bins - 1 internal thresholds. |
 | `max_bins` | 16 | Maximum nested resolution for the baseline/shared large-sample representation. |
 | `max_features` | 24 | Feature cap for the baseline/shared large-sample candidate bank. |
 | `max_interaction_features` | 12 | Retained features admitted to shared large-sample pair ranking. |
@@ -53,8 +53,8 @@ correction keeps its separately validated 4/8/16 multi-resolution layout and
 internal raw-pair cap. Those small-sample settings remain fixed implementation
 details.
 
-The remaining constructor arguments configure random state and the regression
-typed-DataFrame contract. `embedding_features` is retained as a reserved slot
+Other constructor arguments configure random state, the regression typed-DataFrame
+contract, and the experimental controls documented below. `embedding_features` is retained as a reserved slot
 for regression-family compatibility, but non-empty embedding configuration is
 explicitly rejected until the regression adapter has a real embedding
 transformation contract. Numeric, categorical, and missing-value DataFrame
@@ -81,12 +81,26 @@ get_resource_params(CERMRegressor())
 # {}
 ```
 
-The empty search/resource views are intentional. The V2 candidate family,
-small-sample promotion gate, threshold-head optimizer, and execution policy are
-fixed implementation details rather than pretend HPO parameters.
+The empty search/resource views are intentional. The V2 candidate family and promotion gate are internal details. Experimental
+statistical and execution controls documented below are intentionally outside
+the recommended HPO and resource parameter views until broader validation.
 
 For legacy Ridge HPO, construct `CERMRidgeRegressor` and use its historical
 parameter surface.
+
+## Internal validation contract
+
+Target-dependent categorical adapters are trained inside each internal selection
+partition. Validation rows use only that partition's fitted adapter. The final
+adapter and baseline are refitted on all supplied training rows.
+
+The small-sample raw branch is selected with an unscaled out-of-fold
+correction, the same rule deployed by the final model. For the large-sample
+branch the held-out rows are split into a calibration subset (scale estimation)
+and an evaluation subset (candidate selection). These internal selection
+scores are not estimates of generalization on an independent external test set.
+If residual thresholds collapse, the finite-state mean remains available.
+Optimizer convergence is recorded separately from finite-solution availability.
 
 ## Typed input and sample weights
 
@@ -120,7 +134,9 @@ total weight as statistical mass.
 - `export` for the portable fused semantic program;
 - `PortableFusedRegressionProgram.load(...)` for portable inference;
 - `compile_native` for the platform-specific native predictor;
-- `CompiledFusedRegressionProgram` as the returned native wrapper.
+- `CompiledFusedRegressionProgram` as the returned native mean-prediction wrapper.
+  It does not expose compiled-package `save` / `load` or `predict_survival`;
+  use portable export for a reloadable fused inference artifact.
 
 `CERMRidgeRegressor` preserves the historical Ridge persistence, semantic, and
 native contracts through the previous implementation.
@@ -135,3 +151,75 @@ fused code continues to work.
 The next validation gate is not required to expose fused regression—the default
 is now fused V2—but to characterize the external quality/cost tail and determine
 where users may still prefer `CERMRidgeRegressor`.
+
+## Experimental distribution and resolution controls
+
+`monotone_survival=True` applies equal-weight isotonic projection to the
+residual survival probabilities at their fitted thresholds before integration.
+It guarantees a non-increasing sequence at those thresholds, not calibration
+or a constrained training likelihood. Python, semantic export, and native
+code use the same projection semantics. Projected heads export fused IR v2 so
+older readers reject them instead of silently ignoring the projection. The current-mean branch has no fitted
+residual distribution; its historical zero-valued survival output is not a
+calibrated distribution.
+
+`adaptive_state_resolution=True` chooses a 4/8/16 cap separately for each
+numeric feature in the large-sample shared residual branch. It scores
+training-partition average mutual information across residual thresholds with
+a BIC-style state-count penalty. Nominal/direct states are not coarsened.
+This changes the statistical representation, not an exact compiler rewrite.
+It does not change the baseline or small-sample raw branch. Both controls are
+opt-in pending independent, task-wise quality and cost validation.
+
+## Experimental efficient training backends
+
+`training_backend="reference"` retains the historical candidate objective and
+exhaustive finite-state pair ranking. `"efficient"` uses certified screening
+for unweighted ordered threshold labels, an integer state-code bank with
+logical candidate views, chunked loss/gradient evaluation, and warm starts on
+shared encoded coordinates. `"native"` additionally uses an optional C++
+ABI-v2 state-code loss/gradient kernel and falls back to Python if unavailable.
+
+For finite states A, B and binary threshold target Y the pair-ranking gain is
+
+```text
+G(A,B;Y) = min(H(Y|A), H(Y|B)) - H(Y|A,B).
+```
+
+One ordinal contingency histogram per pair provides all binary threshold
+counts, avoiding a separate row scan per threshold. Concavity of binary
+entropy gives a piecewise-linear lower bound on conditional entropy using
+32 equally spaced rational knots (symmetry reduces the stored grid to 17).
+Subtracting this lower bound from the marginal conditional-entropy upper bound
+gives a certified upper bound on the gain. Ambiguous candidates refine the
+bound with detailed count-log enclosures.
+
+The count-log kernel encloses c*log(c) using correctly rounded Decimal log
+values and outward-rounded fixed-point integers. All subsequent bounds use
+integer operations with an explicit overflow guard. Strict separation of
+the selected lower endpoints from all rejected upper endpoints certifies
+top-k **membership** for the mathematical mean MI criterion. The selected
+pairs use the historical floating-point ordering; this is not a guarantee
+of bitwise equality of all floating-point rankings. At ambiguous boundaries,
+for nonuniform weights, non-ordinal targets, or outside the integer and
+histogram budgets, the implementation falls back to the historical exhaustive
+ranking and does not claim a certificate.
+
+For the shared residual branch, the efficient/native backends no longer
+construct the maximal CSR bank or candidate CSR training designs. Selected
+code columns share the integer bank; forward evaluation gathers fitted
+state coefficients and the adjoint reduces by state coordinate. Native
+evaluation accumulates per row without a dense row-by-threshold temporary.
+The Python evaluator bounds temporary gather workspace by row chunks.
+The Ridge baseline, small-sample raw branch, dense threshold labels, and
+the existing prediction/portable export contracts are unchanged. The
+experimental modes are not bitwise model-preserving in general; optimizer
+tolerances and accumulation order can change selection.
+
+## Private interpolation research
+
+The internal interpolated-state regressor and adaptive gate are separate
+research prototypes. They are not arguments or modes of the public
+`CERMRegressor` and are not exported from `cerm.__all__`. See
+[interpolation implementation notes](interpolation.md) for their internal
+training algorithms and certificate boundaries.

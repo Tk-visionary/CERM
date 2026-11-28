@@ -2,7 +2,8 @@
 
 Audit integration base: `0a494a74d37163c5336d4404298dec3e48a8cc06`
 
-Scope: current `CERMClassifier` robustness, execution, serialization, scikit-learn contracts, and the integrated weighted nested-representation contract. This audit does not add a new classification algorithm and does not change the unweighted/default model search or prediction semantics.
+Scope: historical audit at the integration base above, not a fresh release
+certification. This document records `CERMClassifier` robustness, execution, serialization, scikit-learn contracts, and the integrated weighted nested-representation contract. This audit does not add a new classification algorithm and does not change the unweighted/default model search or prediction semantics.
 
 ## Executive result
 

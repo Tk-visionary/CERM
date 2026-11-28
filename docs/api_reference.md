@@ -4,6 +4,8 @@ This page describes the user-facing Python surface at a practical level. CERM
 follows scikit-learn estimator conventions: constructor arguments describe
 configuration, `fit` learns state, and learned public attributes end in `_`.
 Everything under `cerm._internal` and `cerm._compat` is private.
+For all exported classes, functions and their checked signatures, see the
+[public API contract inventory](public_api_contract.md).
 
 ## Parameter-layer helpers
 
@@ -33,7 +35,7 @@ earlier convenience-oriented parameter view.
 
 ```python
 from cerm import CERMClassifier
-model = CERMClassifier().fit(X, y)
+classifier = CERMClassifier().fit(X, y)
 ```
 
 Use for binary or multiclass classification. Binary classification uses one CERM
@@ -45,11 +47,14 @@ Common methods include `fit`, `predict`, `predict_proba`, `decision_function`,
 
 ### `CERMRegressor`
 
+Use continuous regression targets (`X_reg`, `y_reg`), not the classification
+labels in the preceding example.
+
 ```python
 from cerm import CERMRegressor
 
-model = CERMRegressor().fit(X, y, sample_weight=weights)
-prediction = model.predict(X_test)
+model = CERMRegressor().fit(X_reg, y_reg, sample_weight=weights)
+prediction = model.predict(X_reg_test)
 ```
 
 `CERMRegressor` is the ordinary regression estimator and now uses fused residual
@@ -66,7 +71,7 @@ Validated default capacity:
 - `max_pairs=4`
 
 `get_tunable_params(CERMRegressor())` returns exactly those five model controls.
-`get_search_params()` and `get_resource_params()` are currently empty for this
+`get_search_params(model)` and `get_resource_params(model)` are currently empty for this
 surface because the V2 candidate family and execution policy remain fixed
 implementation details rather than fake HPO knobs.
 
@@ -74,7 +79,8 @@ Common methods:
 
 - `fit(X, y, sample_weight=None)`
 - `predict(X)`
-- `predict_survival(X)`
+- `predict_survival(X)` returns residual survival values at fitted thresholds,
+  not time-to-event survival predictions
 - `get_params(deep=True)` / `set_params(**params)`
 - `get_feature_names_out()`
 - `get_user_params()` / `explain_params()` / `parameter_summary()`
@@ -83,7 +89,13 @@ Common methods:
 - `compile_native(path)`
 
 Portable fused exports are loaded with `PortableFusedRegressionProgram` and
-native compilation returns `CompiledFusedRegressionProgram`.
+native compilation returns `CompiledFusedRegressionProgram`. The native fused
+wrapper predicts the regression mean; it does not provide the portable
+program's `predict_survival` or a compiled-package `save` / `load` API.
+The optional `monotone_survival`, `adaptive_state_resolution`, and
+`training_backend` arguments are experimental source-level controls, not
+part of the recommended five-parameter HPO view. See
+[fused regression](fused_regression.md) for their exact boundaries.
 
 ### `CERMFusedRegressor`
 
@@ -98,7 +110,7 @@ estimator.
 ```python
 from cerm import CERMRidgeRegressor
 
-legacy = CERMRidgeRegressor().fit(X, y)
+legacy = CERMRidgeRegressor().fit(X_reg, y_reg)
 ```
 
 `CERMRidgeRegressor` preserves the former `CERMRegressor` finite-state Ridge
@@ -126,9 +138,10 @@ internal/base-estimator contracts are not silently migrated by the top-level
 single-output regression default change. Use an explicit base estimator when the
 choice matters.
 
-`CERMSearchCV` follows the familiar fit/predict estimator pattern. Ordinary CERM
-estimators expose standard `get_params` / `set_params` and can be cloned by
-scikit-learn.
+`CERMSearchCV` accepts a `CERMClassifier` (default scoring: negative log loss),
+not an arbitrary CERM regression estimator. For regression, use ordinary
+scikit-learn search tools with a regression scorer. Public CERM estimators
+expose standard `get_params` / `set_params` and can be cloned by scikit-learn.
 
 ## Common model inspection
 
