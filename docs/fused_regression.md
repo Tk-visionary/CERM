@@ -220,8 +220,27 @@ The internal `InterpolatedStateRegressor` prototype explores a continuous
 extension of finite-state tables: nonnegative spline basis weights sum to
 one on each feature, and low-order tensor products interpolate interaction
 tables. Training-only validation chooses the knot resolution, spline degree,
-interaction order and ridge penalty. The bounded dual eigensystem reuses
-regularization paths for small partitions; larger partitions use sparse LSQR.
+interaction order and ridge penalty. Full validation of every architecture
+and all four ridge penalties remains the only selection policy.
+
+The optimized training path shares fitted univariate spline bases and
+lower-order tensor blocks. It chooses the smaller centered primal or dual
+ridge system (bounded to 2,000 coordinates). For dual candidates, it computes
+the Gram and validation cross-Gram directly from per-feature spline inner
+products: the order-k interaction kernel is the elementary symmetric
+polynomial of degree k in the feature kernels, with the square of the
+table's interaction weight. The descending-order recurrence avoids explicit
+pair/triple feature matrices during selection. The selected model still
+refits and stores the same explicit coefficient tables for prediction.
+
+Short ridge paths use Cholesky; longer paths on larger dense systems share
+one symmetric Householder tridiagonal reduction and solve the shifted band
+systems. Numerical residual checks guard the solves, with Cholesky and
+spectral fallbacks. When neither coordinate dimension fits the dense
+budget, the historical sparse LSQR path is used. The statistical objective
+and search grid are unchanged; floating-point accumulation and solver
+tolerances can still affect exact ties or previously approximate LSQR
+solutions. The bounded dense kernel is not an out-of-core algorithm.
 
 This is not an exported estimator or a supported fused IR branch. The pilot
 supports finite numeric matrices with at most 12 features, caps the interaction
