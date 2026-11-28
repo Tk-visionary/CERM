@@ -16,6 +16,8 @@ from typing import Any, Mapping
 
 import numpy as np
 
+from .cerm_survival import project_survival
+
 
 _MODEL_FORMAT = "cerm-fused-residual-regression-v1"
 _PACKAGE_FORMAT = "cerm-python-package-v3"
@@ -211,6 +213,7 @@ def _extract_head(head) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
         "upper": float(head.upper_),
         "rank": int(head.threshold_basis_dim_),
         "n_thresholds": int(len(thresholds)),
+        "survival_projection": "pava-v1" if getattr(head, "monotone_survival", False) else "none",
     }
     arrays = {
         "thresholds": thresholds,
@@ -795,7 +798,11 @@ class FusedRegressionSemanticProgram:
     ) -> np.ndarray:
         basis = self.arrays[f"{prefix}threshold_basis"]
         intercept = float(self.arrays[f"{prefix}intercept"][0])
-        return _sigmoid(latent @ basis.T + intercept)
+        probability = _sigmoid(latent @ basis.T + intercept)
+        projection = head_metadata.get('survival_projection', 'none')
+        if projection not in {'none', 'pava-v1'}:
+            raise ValueError('unsupported survival projection')
+        return project_survival(probability) if projection == 'pava-v1' else probability
 
     def _shared_survival(self, matrix: np.ndarray) -> np.ndarray:
         codes = self._shared_codes(matrix)

@@ -149,3 +149,21 @@ fused code continues to work.
 The next validation gate is not required to expose fused regression—the default
 is now fused V2—but to characterize the external quality/cost tail and determine
 where users may still prefer `CERMRidgeRegressor`.
+
+## Experimental distribution and resolution controls
+
+`monotone_survival=True` applies equal-weight isotonic projection to the
+residual survival probabilities at their fitted thresholds before integration.
+It guarantees a non-increasing sequence at those thresholds, not calibration
+or a constrained training likelihood. Python, semantic export, and native
+code use the same projection semantics. The current-mean branch has no fitted
+residual distribution; its historical zero-valued survival output is not a
+calibrated distribution.
+
+`adaptive_state_resolution=True` chooses a 4/8/16 cap separately for each
+numeric feature in the large-sample shared residual branch. It scores
+training-partition average mutual information across residual thresholds with
+a BIC-style state-count penalty. Nominal/direct states are not coarsened.
+This changes the statistical representation, not an exact compiler rewrite.
+It does not change the baseline or small-sample raw branch. Both controls are
+opt-in pending independent, task-wise quality and cost validation.

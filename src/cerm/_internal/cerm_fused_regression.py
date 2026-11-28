@@ -28,6 +28,7 @@ from .cerm_nested_representation import (
     prepare_nested_residual_maps,
 )
 from .cerm_state_design import ReferenceStateEncoder
+from .cerm_survival import choose_resolution_caps, project_survival
 from .cerm_weighted_representation import (
     WeightedNestedQuantileEncoder,
     aggregate_feature_scores,
@@ -96,11 +97,13 @@ class FusedThresholdHead:
         C: float = 0.05,
         max_iter: int = 250,
         tol: float = 2e-5,
+        monotone_survival: bool = False,
     ):
         self.spline_knots = int(spline_knots)
         self.C = float(C)
         self.max_iter = int(max_iter)
         self.tol = float(tol)
+        self.monotone_survival = bool(monotone_survival)
 
     def _fit_basis(
         self, thresholds: np.ndarray, lower: float, upper: float
@@ -211,7 +214,8 @@ class FusedThresholdHead:
         design = sparse.csr_matrix(design, dtype=np.float64)
         basis = self._basis(self.thresholds_, self.lower_, self.upper_)
         latent = np.asarray(design @ self.state_coef_) + self.threshold_coef_[None, :]
-        return _sigmoid(latent @ basis.T + self.intercept_)
+        probability = _sigmoid(latent @ basis.T + self.intercept_)
+        return project_survival(probability) if getattr(self, 'monotone_survival', False) else probability
 
     def predict_residual(self, design) -> np.ndarray:
         return integrate_survival(
@@ -276,6 +280,7 @@ class RawMultiResolutionFusedResidual:
         C: float = 0.05,
         max_iter: int = 250,
         tol: float = 2e-5,
+        monotone_survival: bool = False,
     ):
         self.n_bins = int(n_bins)
         self.resolutions = tuple(int(value) for value in resolutions)
@@ -285,6 +290,7 @@ class RawMultiResolutionFusedResidual:
         self.C = float(C)
         self.max_iter = int(max_iter)
         self.tol = float(tol)
+        self.monotone_survival = bool(monotone_survival)
 
     @staticmethod
     def _fit_state_set(
@@ -520,6 +526,7 @@ class RawMultiResolutionFusedResidual:
             C=self.C,
             max_iter=self.max_iter,
             tol=self.tol,
+            monotone_survival=getattr(self, 'monotone_survival', False),
         ).fit(
             design,
             labels,
@@ -566,6 +573,8 @@ class FusedResidualCERMRegressor:
         random_state: int = 20260818,
         max_iter: int = 250,
         tol: float = 2e-5,
+        monotone_survival: bool = False,
+        adaptive_state_resolution: bool = False,
         categorical_features: Sequence[str] | str | None = "auto",
         embedding_features: Sequence[str] | None = None,
         category_policy: str = "auto",
@@ -595,6 +604,8 @@ class FusedResidualCERMRegressor:
         self.random_state = int(random_state)
         self.max_iter = int(max_iter)
         self.tol = float(tol)
+        self.monotone_survival = bool(monotone_survival)
+        self.adaptive_state_resolution = bool(adaptive_state_resolution)
         self.categorical_features = categorical_features
         self.embedding_features = embedding_features
         self.category_policy = category_policy
@@ -871,6 +882,12 @@ class FusedResidualCERMRegressor:
             X_train,
             sample_weight=sample_weight,
         )
+        self._resolution_caps_ = None
+        if getattr(self, "adaptive_state_resolution", False):
+            self._resolution_caps_ = choose_resolution_caps(
+                encoder, states_train_all, labels_train, sample_weight
+            )
+            states_train_all = encoder.transform(X_train)
         states_valid_all = encoder.transform(X_valid)
         scores = aggregate_feature_scores(
             states_train_all[ranking_level],
@@ -1070,6 +1087,7 @@ class FusedResidualCERMRegressor:
                     C=self._C(len(train_idx), weight_train),
                     max_iter=self.max_iter,
                     tol=self.tol,
+                    monotone_survival=getattr(self, 'monotone_survival', False),
                 ).fit(
                     design_train,
                     labels_train,
@@ -1195,6 +1213,7 @@ class FusedResidualCERMRegressor:
                     C=self._C(len(y), sample_weight),
                     max_iter=self.max_iter,
                     tol=self.tol,
+                    monotone_survival=getattr(self, 'monotone_survival', False),
                 ).fit(
                     design,
                     labels_full,
@@ -1240,6 +1259,7 @@ class FusedResidualCERMRegressor:
             ),
             "selection_mode": "large_n_shared_holdout",
             "calibration_rows": int(len(calibration)),
+            "adaptive_resolution_caps": None if self.selected_kind_ != "fused" or self._resolution_caps_ is None else tuple(map(int, self._resolution_caps_)),
             "evaluation_rows": int(len(evaluation)),
             "selection_adapter_fold_local": raw_X is not None,
             "final_solver_converged": None if self.head_ is None else bool(self.head_.optimize_result_.success),
@@ -1269,6 +1289,7 @@ class FusedResidualCERMRegressor:
             C=self._C(n_rows, sample_weight),
             max_iter=self.max_iter,
             tol=self.tol,
+            monotone_survival=getattr(self, 'monotone_survival', False),
         )
 
     def _fit_small_n(
@@ -1432,6 +1453,8 @@ class FusedResidualCERMRegressor:
         self.fit_diagnostics_["input_samples"] = self.n_input_samples_
         self.fit_diagnostics_["effective_samples"] = self.n_effective_samples_
         self.fit_diagnostics_["typed_adapter"] = self.adapter_ is not None
+        self.fit_diagnostics_["monotone_survival"] = getattr(self, "monotone_survival", False)
+        self.fit_diagnostics_["adaptive_state_resolution"] = getattr(self, "adaptive_state_resolution", False)
         return result
 
     def predict_survival(self, X) -> np.ndarray:

@@ -92,6 +92,8 @@ class CERMFusedRegressor(RegressorMixin, BaseEstimator):
         category_smoothing: float = 20.0,
         category_identity: str = "state",
         missing_policy: str = "observed",
+        monotone_survival: bool = False,
+        adaptive_state_resolution: bool = False,
     ):
         self.n_bins = n_bins
         self.max_features = max_features
@@ -107,8 +109,13 @@ class CERMFusedRegressor(RegressorMixin, BaseEstimator):
         self.category_smoothing = category_smoothing
         self.category_identity = category_identity
         self.missing_policy = missing_policy
+        self.monotone_survival = monotone_survival
+        self.adaptive_state_resolution = adaptive_state_resolution
 
     def _validate_params(self) -> None:
+        for name in ('monotone_survival', 'adaptive_state_resolution'):
+            if not isinstance(getattr(self, name), (bool, np.bool_)):
+                raise ValueError(f'{name} must be boolean')
         integer_positive = {
             "n_bins": self.n_bins,
             "max_features": self.max_features,
@@ -172,6 +179,8 @@ class CERMFusedRegressor(RegressorMixin, BaseEstimator):
             category_smoothing=float(self.category_smoothing),
             category_identity=self.category_identity,
             missing_policy=self.missing_policy,
+            monotone_survival=self.monotone_survival,
+            adaptive_state_resolution=self.adaptive_state_resolution,
         )
 
     def fit(
@@ -231,7 +240,7 @@ class CERMFusedRegressor(RegressorMixin, BaseEstimator):
         return np.asarray(self._prediction_program_.predict(X), dtype=np.float64)
 
     def predict_survival(self, X) -> np.ndarray:
-        """Return the fitted residual-survival probabilities at V2 thresholds."""
+        """Return residual survival at fitted thresholds; the mean-only branch has no fitted residual distribution."""
         check_is_fitted(self, "program_")
         self._check_input_feature_count(X)
         return np.asarray(

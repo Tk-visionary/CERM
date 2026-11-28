@@ -32,8 +32,24 @@ def _head_tail(body, head, latent, scale=1.0):
         body += [
             f"  double z_{k}=({float(head.intercept_):.17g})+{terms};",
             f"  if(z_{k}>40.0)z_{k}=40.0;else if(z_{k}<-40.0)z_{k}=-40.0;",
-            f"  const double p_{k}=1.0/(1.0+std::exp(-z_{k}));",
+            f"  double p_{k}=1.0/(1.0+std::exp(-z_{k}));",
         ]
+    if getattr(head, "monotone_survival", False):
+        width = len(head.thresholds_)
+        values = ",".join(f"p_{k}" for k in range(width))
+        body += [
+            f"  double surv[{width}]={{{values}}};",
+            f"  double sums[{width}]; int counts[{width}]; int blocks=0;",
+            f"  for(int k=0;k<{width};++k){{",
+            "   sums[blocks]=surv[k]; counts[blocks]=1; ++blocks;",
+            "   while(blocks>1 && sums[blocks-2]/counts[blocks-2] < sums[blocks-1]/counts[blocks-1]){",
+            "    sums[blocks-2]+=sums[blocks-1]; counts[blocks-2]+=counts[blocks-1]; --blocks;",
+            "   }",
+            "  }",
+            "  int position=0;",
+            "  for(int b=0;b<blocks;++b) for(int j=0;j<counts[b];++j) surv[position++]=sums[b]/counts[b];",
+        ]
+        body.extend(f"  p_{k}=surv[{k}];" for k in range(width))
     t = np.asarray(head.thresholds_, float)
     lower, upper = float(head.lower_), float(head.upper_)
     body.append(f"  double residual={lower:.17g};")
