@@ -40,3 +40,6 @@ across minor versions.
 A future stable release should provide at least one minor-release deprecation
 window before removing an ordinary public parameter, method, or fitted
 attribute.
+
+`CERMAdaptiveRegressor` is an alpha opt-in estimator family. Its experimental
+local refinement is not a new default for the established finite-state APIs.

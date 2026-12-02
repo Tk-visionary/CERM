@@ -79,6 +79,7 @@ include = ["cerm*"]
 [tool.setuptools.package-data]
 cerm = [
   "_internal/native/*.cpp",
+  "_internal/perturbation/*.c",
   "_internal/native/prebuilt/*/*.so",
   "_internal/native/prebuilt/*/*.dylib",
   "_internal/native/prebuilt/*/*.dll",

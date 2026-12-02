@@ -131,6 +131,24 @@ fused V2 before it became the default.
 count-family losses. Multilabel and multi-output targets use dedicated
 estimators. See [task support](docs/tasks.md).
 
+### Adaptive perturbation regression (new alpha estimator)
+
+`CERMAdaptiveRegressor` is a separate, numeric-only model with a jointly
+fitted additive/hierarchical spline backbone, supervised projections and
+validation-gated nearest-neighbor correction. Local polynomial refinement
+is opt-in. Existing `CERMRegressor` and `CERMRidgeRegressor` behavior is unchanged.
+
+```python
+from cerm import CERMAdaptiveRegressor
+
+adaptive_model = CERMAdaptiveRegressor(random_state=42)
+# For experimental local refinement:
+local_model = CERMAdaptiveRegressor(local_refinement=True, max_regions=256)
+```
+
+See [adaptive perturbation regression](docs/adaptive_perturbation.md) for the
+numeric input contract, native fallback, persistence and validation limits.
+
 ## Parameters
 
 Estimator families intentionally do not share a fake universal HPO vocabulary.

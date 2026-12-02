@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Add a separate alpha `CERMAdaptiveRegressor` with a jointly fitted spline
+  and projection backbone, gated donor correction, optional progressive local
+  refinement, and private optional native kernels with Python fallback.
+- Preserve the existing fused `CERMRegressor` API and default.
+- Add fitted-state persistence and numeric input validation for the new family.
+
 ## 1.0.1a1
 
 Development alpha following the initial public snapshot. A source version bump
