@@ -35,6 +35,7 @@ from .fused_regression import (
     PortableFusedRegressionProgram,
 )
 from .default_regression import CERMRegressor, CERMRidgeRegressor
+from .adaptive_regression import CERMAdaptiveRegressor
 from .generalized_regression import CERMGeneralizedRegressor
 from .multioutput import CERMMultiLabelClassifier
 from .multioutput_regression import CERMMultiOutputRegressor
@@ -67,6 +68,7 @@ __all__ = [
     "show_versions",
     "CERMClassifier",
     "CERMRegressor",
+    "CERMAdaptiveRegressor",
     "CERMFusedRegressor",
     "CERMRidgeRegressor",
     "CERMGeneralizedRegressor",

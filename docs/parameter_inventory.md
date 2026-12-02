@@ -119,3 +119,17 @@ reuse Ridge-only constructor aliases.
 `memory_limit_mb` is currently exposed by `CERMClassifier`. Fused regression's
 compact convenience view maps its dedicated capacity semantics without adding
 constructor synonyms.
+
+## Adaptive perturbation regression
+
+<!-- CERM-PARAMETERS:CERMAdaptiveRegressor:START -->
+| Parameter | Meaning |
+| --- | --- |
+| `local_refinement` | Opt in to progressive disjoint local polynomial refinement. |
+| `max_regions` | Maximum number of new local regions: 16, 64 or 256. |
+| `validation_fraction` | Inner holdout fraction for structural selection. |
+| `random_state` | Deterministic integer seed. |
+<!-- CERM-PARAMETERS:CERMAdaptiveRegressor:END -->
+
+The alpha adaptive estimator uses its own constructor vocabulary; historical
+finite-state resource, parameter-layer and export helpers do not apply.

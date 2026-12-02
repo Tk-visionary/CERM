@@ -45,6 +45,13 @@ representation is experimental and opt-in.
 Common methods include `fit`, `predict`, `predict_proba`, `decision_function`,
 `get_params`, `set_params`, `save`, `export`, and `compile_native`.
 
+### `CERMAdaptiveRegressor`
+
+Separate alpha numeric regression estimator. Supports `fit(X, y)`,
+`predict(X)`, sklearn cloning and R2 scoring; trusted joblib/pickle
+serialization. See [adaptive perturbation regression](adaptive_perturbation.md)
+for limits and fitted structure. It does not replace fused `CERMRegressor`.
+
 ### `CERMRegressor`
 
 Use continuous regression targets (`X_reg`, `y_reg`), not the classification

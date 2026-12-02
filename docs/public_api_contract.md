@@ -124,6 +124,21 @@ CERMRegressor(*, n_bins=10, max_features=24, max_bins=16, max_interaction_featur
 | `score(X, y, sample_weight=None)` | method | Evaluate the sklearn estimator score (classification accuracy or regression R2). |
 | `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
 
+## `CERMAdaptiveRegressor`
+
+Alpha adaptive perturbation regression for finite dense numeric inputs.
+
+Constructor: `CERMAdaptiveRegressor(*, local_refinement=False, max_regions=256, validation_fraction=0.2, random_state=0)`
+
+| Member | Kind | Contract |
+|---|---|---|
+| `fit(X, y)` | method | Learn fitted state from X and y; weights/options are task-specific. |
+| `get_metadata_routing()` | method | Return sklearn metadata routing configuration. |
+| `get_params(deep=True)` | method | Return the cloneable constructor configuration. |
+| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
+| `score(X, y, sample_weight=None)` | method | Evaluate the sklearn estimator score (classification accuracy or regression R2). |
+| `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
+
 ## `CERMFusedRegressor`
 
 Explicit compatibility name for fused residual V2.

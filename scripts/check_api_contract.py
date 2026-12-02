@@ -21,6 +21,7 @@ SYMBOLS = {
     "show_versions": "Report Python and dependency versions for bug reports.",
     "CERMClassifier": "Binary/multiclass classifier; see task-specific restrictions.",
     "CERMRegressor": "Default fused residual V2 single-output regressor.",
+    "CERMAdaptiveRegressor": "Alpha adaptive perturbation regression for finite dense numeric inputs.",
     "CERMFusedRegressor": "Explicit compatibility name for fused residual V2.",
     "CERMRidgeRegressor": "Historical finite-state Ridge regression family.",
     "CERMGeneralizedRegressor": "Loss-specific regression on a finite-state representation; joblib only.",

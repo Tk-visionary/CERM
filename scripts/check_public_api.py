@@ -19,6 +19,7 @@ if str(SRC) not in sys.path:
 
 from cerm import (  # noqa: E402
     CERMClassifier,
+    CERMAdaptiveRegressor,
     CERMFusedRegressor,
     CERMGeneralizedRegressor,
     CERMRegressor,
@@ -31,6 +32,7 @@ from check_api_contract import check as check_api_contract  # noqa: E402
 ESTIMATORS = {
     "CERMClassifier": CERMClassifier,
     "CERMRegressor": CERMRegressor,
+    "CERMAdaptiveRegressor": CERMAdaptiveRegressor,
     "CERMFusedRegressor": CERMFusedRegressor,
     "CERMRidgeRegressor": CERMRidgeRegressor,
     "CERMGeneralizedRegressor": CERMGeneralizedRegressor,
