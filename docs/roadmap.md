@@ -14,7 +14,7 @@ separately under the [benchmark policy](benchmarking.md).
 | Deployment | Versioned binary, bundle, Ridge and fused artifacts; supported native paths. | Generalized heads, multi-output regression and interpolation do not have full portable/native contracts. |
 | Classifier scaling | Preflight budgets, stage diagnostics, bounded exact ranking memory, cached search proxy. | Quadratic exploration and peak-RSS calibration; proxy is not certified exhaustive equivalence. |
 | Fused residual training | Optional certified pair ranking, implicit code-bank objectives, warm starts and native kernels. | Weighted/unsupported ranking falls back; baseline/raw paths and dense threshold labels remain. |
-| Private interpolation | Implicit spline kernels, shifted solvers, guarded binary64 screening, matrix-free training/refit bounds and CPU-dispatched SIMD. | Research-only; large-grid evaluation, runtime and portability remain open. |
+| Private interpolation | Implicit spline kernels, shifted solvers, guarded binary64 screening, matrix-free training/refit bounds, adaptive primal/dual selection with direction-aware certificates, and CPU-dispatched SIMD. | Research-only; large-grid evaluation, runtime and portability remain open. |
 
 See [limitations](limitations.md), [fused regression](fused_regression.md),
 and [interpolation implementation notes](interpolation.md) for the precise
@@ -35,8 +35,11 @@ scope of these implementations.
 
 ## P0: training architecture
 
-1. Improve large matrix-free convergence and pre-refinement certificates.
-   Compare actual full architecture grids and memory/time tradeoffs.
+1. Qualify adaptive matrix-free convergence and pre-refinement certificates
+   across larger, heterogeneous full architecture grids. Reduce small-shift
+   refinement and landmark memory; qualify the bounded Partial CSR proposal
+   cache and owned-Gram solves on larger grids, and compare hierarchical
+   preconditioners under explicit memory/time budgets.
 2. Reduce interpolation and adaptive-gate fit costs without using external
    test labels for model selection; extend independent validation.
 3. Extend supported fused pair screening to nonuniform weights and broader

@@ -139,6 +139,22 @@ intercept b* = mean(y) - mu^T w* satisfies
 The training RMS uncentered row norm bounds ||mu||_2 by Jensen. This is the
 basis of the matrix-free refit enclosure.
 
+For a represented nonzero validation direction v, Cauchy-Schwarz also
+gives a one-sided validation-aware bound:
+
+```text
+RMSE(w*) >= max(0, (v^T d - ||V^T v|| epsilon) / (sqrt(m) ||v||))
+```
+
+Here d is the validation residual of the proposal and epsilon bounds
+its coefficient error. The adaptive matrix-free verifier encloses the
+inner product and adjoint independently, intersects this bound with
+the centered row-norm estimate, and only eliminates a candidate under
+strict interval separation. Landmark approximations never authorize
+pruning by themselves. The complete grid must certify a unique winner
+or the numerical full-grid fallback is used. See
+[adaptive interpolation notes](interpolation.md).
+
 In the private certified solvers, outward binary64 arithmetic encloses the
 represented design's dot products, residuals, norms and validation score.
 The checked native local-table and Gram routes have different exponent,
