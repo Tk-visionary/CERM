@@ -43,3 +43,9 @@ attribute.
 
 `CERMAdaptiveRegressor` is an alpha opt-in estimator family. Its experimental
 local refinement is not a new default for the established finite-state APIs.
+
+
+`CERMStructuredRegressor` and `CERMAdaptiveClassifier` are alpha opt-in
+families. Their algorithms, internal fitted-state representation and
+strategy choices may evolve before a stable release. Existing estimator
+defaults and export contracts are not changed.

@@ -8,6 +8,7 @@ nav:
   - Getting started: getting_started.md
   - API reference: api_reference.md
   - Adaptive perturbation: adaptive_perturbation.md
+  - Structured adaptive models: structured_adaptive.md
   - Public API contract: public_api_contract.md
   - Fused regression V2: fused_regression.md
   - Model inspection: inspection.md

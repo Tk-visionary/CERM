@@ -133,3 +133,19 @@ constructor synonyms.
 
 The alpha adaptive estimator uses its own constructor vocabulary; historical
 finite-state resource, parameter-layer and export helpers do not apply.
+
+
+## Structured regression and adaptive binary classification
+
+<!-- CERM-PARAMETERS:CERMStructuredRegressor:START -->
+| Parameter | Meaning |
+| --- | --- |
+| `random_state` | Nonnegative deterministic seed. |
+<!-- CERM-PARAMETERS:CERMStructuredRegressor:END -->
+
+<!-- CERM-PARAMETERS:CERMAdaptiveClassifier:START -->
+| Parameter | Meaning |
+| --- | --- |
+| `strategy` | Histogram (default), fixed or logistic correction strategy. |
+| `random_state` | Nonnegative deterministic seed. |
+<!-- CERM-PARAMETERS:CERMAdaptiveClassifier:END -->

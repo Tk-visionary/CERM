@@ -20,6 +20,8 @@ if str(SRC) not in sys.path:
 from cerm import (  # noqa: E402
     CERMClassifier,
     CERMAdaptiveRegressor,
+    CERMStructuredRegressor,
+    CERMAdaptiveClassifier,
     CERMFusedRegressor,
     CERMGeneralizedRegressor,
     CERMRegressor,
@@ -33,6 +35,8 @@ ESTIMATORS = {
     "CERMClassifier": CERMClassifier,
     "CERMRegressor": CERMRegressor,
     "CERMAdaptiveRegressor": CERMAdaptiveRegressor,
+    "CERMStructuredRegressor": CERMStructuredRegressor,
+    "CERMAdaptiveClassifier": CERMAdaptiveClassifier,
     "CERMFusedRegressor": CERMFusedRegressor,
     "CERMRidgeRegressor": CERMRidgeRegressor,
     "CERMGeneralizedRegressor": CERMGeneralizedRegressor,

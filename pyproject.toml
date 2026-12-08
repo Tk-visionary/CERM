@@ -80,6 +80,7 @@ include = ["cerm*"]
 cerm = [
   "_internal/native/*.cpp",
   "_internal/perturbation/*.c",
+  "_internal/structured/*.c",
   "_internal/native/prebuilt/*/*.so",
   "_internal/native/prebuilt/*/*.dylib",
   "_internal/native/prebuilt/*/*.dll",
