@@ -7,7 +7,7 @@ import math, time, numpy as np
 from scipy.linalg import cholesky,cho_solve,solve_triangular,eigh
 from .lazy import LazyGram
 
-def sym(a):return (a+a.T)*.5
+from .linear_algebra import sym
 
 class GrowingGram:
     def __init__(self,A,y,lam,cap,intercept=True):

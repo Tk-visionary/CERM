@@ -2,6 +2,7 @@
 using profiled Newton directions. Exact final selected inner head.
 Selection approximates the original validation ridge path, not a
 certificate that the same penalty is selected."""
+from .losses import LOGISTIC
 import numpy as np
 from scipy.special import expit
 from .regional import chol,inv
@@ -12,8 +13,8 @@ def select(A,B,y,v,G,stats,mode,policy):
  p=A.shape[1];pen=np.full(p,.5);pen[0]=1e-6
  pi=np.clip(y.mean(),1e-5,1-1e-5)
  c=fit(A,y,pen,pre=chol(pi*(1-pi)*G+np.diag(pen)),mode=mode,stats=stats)
- f=A@c;prob=expit(f);w=np.maximum(prob*expit(-f),1e-12)
- H=hessian(A,w,pen);g=A.T@(y-prob)-pen*c
+ f=A@c;r,w=LOGISTIC.newton_terms(y,f);w=np.maximum(w,1e-12)
+ H=hessian(A,w,pen);g=A.T@r-pen*c
  out=[(loss(v,B@c),.5,c,pen,None)]
  if policy=='anchor':return out[0]
  for lam in (.1,2.):

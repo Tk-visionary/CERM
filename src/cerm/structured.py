@@ -72,6 +72,8 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
         self._constant_ = constant
         self.fit_diagnostics_ = {
             "engine": "structured_stage182",
+            "loss": "squared",
+            "coefficient_solver": "quadratic_moments",
             "selected_residual_views": 0 if engine is None else len(engine.recipe),
             "timing": {} if engine is None else dict(engine.timing),
         }
@@ -148,6 +150,8 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
         self._engine_ = engine
         self.fit_diagnostics_ = {
             "engine": "structured_binary",
+            "loss": "binary_logistic",
+            "coefficient_solver": "adaptive_newton",
             "strategy": self.strategy,
             "initial_basis_width": int(engine.nbase),
             "selected_functions": (

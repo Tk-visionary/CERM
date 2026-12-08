@@ -1,12 +1,13 @@
 """Exact profiled quadratic gain with shared triangular whitened cross
 moments, processed together for all directions of one view."""
+from .losses import LOGISTIC
 import numpy as np
 from scipy.special import expit
 from scipy.linalg import solve_triangular
 from .faster_binary import *
 def shapes(A,y,b,pen,C,ix,seed,budget,lam,cache,context=None):
  if context is None:
-  f=A@b;p=expit(f);r=y-p;w=np.maximum(p*expit(-f),1e-12)
+  f=A@b;r,w=LOGISTIC.newton_terms(y,f);w=np.maximum(w,1e-12)
   H=chol(sym(A.T@(w[:,None]*A))+np.diag(pen))
  else:H,w,r=context
  g=A.T@r-pen*b;u=inv(H,g);out=[]

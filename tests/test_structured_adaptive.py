@@ -28,6 +28,8 @@ def test_binary_labels_clone_and_persistence(strategy):
     with pytest.raises(NotFittedError):
         m.predict(X)
     m.fit(X, labels)
+    assert m.fit_diagnostics_["loss"] == "binary_logistic"
+    assert m.fit_diagnostics_["coefficient_solver"] == "adaptive_newton"
     p = m.predict_proba(X[:40])
     assert p.shape == (40, 2)
     np.testing.assert_allclose(p.sum(axis=1), 1.)
@@ -47,6 +49,8 @@ def test_regression_fit_prediction_and_copy(n):
         m.predict(X)
     V = X[:20].copy()
     m.fit(X, y)
+    assert m.fit_diagnostics_["loss"] == "squared"
+    assert m.fit_diagnostics_["coefficient_solver"] == "quadratic_moments"
     p = m.predict(V)
     assert np.isfinite(p).all()
     assert p.shape == (20,)
