@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add experimental adaptive shared spatial spline blocks with
+  two-resolution support moments, joint conditional block selection,
+  and exact sparse-local/dense-parent complement fitting. Multi
+  and compact prioritize additional representation capacity rather
+  than promising a universal time reduction. Default and portable
+  v1 remain unchanged.
+
 - Add experimental shared-support knot-overlap final solves with
   exact right-space compression, pilot-preconditioned iterative
   optimization and a conservative structural gate; fuse nested

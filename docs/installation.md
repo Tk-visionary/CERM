@@ -339,3 +339,38 @@ multi-output squared routes, but remain off by default. No public
 signature, dependency or portable format change. The support
 factorization preserves functions and the original ridge in real
 arithmetic, not bitwise summation or an unconditional speedup.
+
+
+## Experimental adaptive shared local spaces (Stage217)
+
+```bash
+CERM_FUSED_CPP=1 CERM_MULTIOUTPUT_217=multi python train.py
+```
+
+The multi mode retains the Stage216 moment-selected parent
+dictionary and expands shared spatial spline blocks only when
+inner validation improves. Up to two expansion rounds and 64
+additional canonical node functions are allowed. Both coarse and
+fine resolutions are scored from one sparse-support moment pass
+per coordinate family. A bounded shortlist is selected by joint
+conditional block Schur gains; exact inner profiles validate
+complete block prefixes. Set CERM_MULTIOUTPUT_217=compact for
+one round and at most 32 additional nodes. These are accuracy
+extensions, not guaranteed faster replacements for Stage216.
+
+The outer pilot and original uniform inner fitting/validation split
+are unchanged. The parent resolution determines the candidate
+grid pair; selecting a patch does not require a complete coarse
+nodal basis or enforce a globally conforming adaptive mesh. On
+sampled fits with at least eight accepted local nodes, the final
+complement solver renders the dense parent block and accumulates
+the exact sparse local response/cross/overlap blocks. It solves
+the original ridge by eliminating the global block, without
+constructing the full population-by-local design. Native support
+moment accumulation shares the nested coordinate lookup; the
+compiler-free path uses bounded CSR blocks. A numerical failure
+retains Stage216's direct final solver. Full-row fits use exact
+profile moments. Nonuniform weighted and other task routes are
+unchanged. No new public signature, dependency, or portable
+format: all accepted functions serialize as original tensor/proj
+recipes. Both modes are opt-in, off by default.

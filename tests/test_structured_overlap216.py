@@ -14,6 +14,11 @@ from cerm._internal.structured.guarded_basis import penalty
 from cerm._internal.structured.linear_algebra import chol,inv
 
 
+@pytest.fixture(autouse=True)
+def isolate_stage216(monkeypatch):
+    monkeypatch.setenv("CERM_MULTIOUTPUT_217","off")
+
+
 def dictionary(X,rich=False):
     rng=np.random.default_rng(21671);b=ProfileBasis(21671);g=b.grammar=Recipes(X)
     d=X.shape[1];w=np.eye(d)[0]

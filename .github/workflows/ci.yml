@@ -91,6 +91,7 @@ jobs:
           CERM_MULTIOUTPUT_214: "moment"
           CERM_MULTIOUTPUT_215: "moment"
           CERM_MULTIOUTPUT_216: "auto"
+          CERM_MULTIOUTPUT_217: "multi"
         run: python -m pytest
       - run: python -m pip check
 

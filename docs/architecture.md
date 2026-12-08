@@ -810,3 +810,91 @@ recipes, nonnested grids, unsafe slopes or unavailable compiler.
 This separate exact-arithmetic acceleration also helps ordinary
 dictionaries, where overlap is usually not beneficial. It does not
 change the outer logarithmic pilot or portable evaluator.
+
+
+## Adaptive shared spatial spline blocks (Stage217)
+
+Retain the Stage216 accepted parent dictionary and exact inner
+normal equations. The new expansion unit is a group of canonical
+nodal functions on one coordinate family and resolution, not a
+separately fitted residual direction. The parent includes the
+existing primitive functions and learned tensor/projection
+directions. This is a residual-driven enriched shared space, not
+a wholesale replacement of the original structure search.
+
+For axis families, candidate resolutions are 9 and 17 nodes;
+for pair families, 5 and 9, or 9 and 17 when a learned or
+accepted parent already has at least 9 nodes. Include both rank
+and raw coordinates. Screen all adapted axes and at most the
+top six residual pairs (two coordinate modes each) plus eight
+existing pair families. Scan the inner fit pool, not the full
+population. A native kernel obtains the exact diagonal norm
+and residual cross-moment of each coarse/fine node in one pass,
+sharing the finest coordinate lookup. The fallback evaluates
+each level with sparse support and bincount. For each canonical
+hat phi_j set s_j=max(sqrt(sum(phi_j^2)/N), .125) and use phi_j/s_j,
+without centering: this preserves exact local support and is
+inside the existing clipping bounds. Remove nodes with norm
+squared below .5 and any already accepted node of the same
+family and resolution. Partition one-dimensional grids into
+blocks of at most four adjacent nodes, and pair grids into
+blocks of at most 3x3 adjacent nodes. Parent/child spaces are
+additive and compatible by knot prolongation, but do not form
+a strict adaptive-mesh tree.
+
+The cheap patch score sums diagonal residual-improvement proxies
+and divides by block width^(.35). Keep at most 24 patches with
+at most four per family/resolution. Reuse exact response and
+diagonal moments for shortlisted nodes; compute signed sketches
+only for those nodes, not the entire candidate grid. A common
+768-bucket map (identity for smaller pools), column norm matching
+and scaling to discovery mass min(N,768) give a joint PSD
+approximate curvature. Include the actual scaled active gradient
+s A^T R - Lambda beta/target_scale in the Schur residual,
+where R is the standardized residual and s=min(N,768)/N.
+A direct residual product avoids large-location cancellation.
+After selecting a complete block with largest conditional gain
+per width^(.35), update the remaining surrogate Schur matrix
+and gradient by eliminating that block. This handles overlap
+between families, resolutions and blocks, rather than ranking
+each patch independently. At most six groups and 48 nodes are
+proposed per round. Use exact ProfileMoments to evaluate complete
+prefixes on the same inner validation set; accept only a prefix
+passing the existing improvement guard. Reuse the exact accepted
+moments and update residuals for the next round. Multi allows
+two rounds and 64 new nodes; compact one round and 32. The
+same validation set is reused, so this guard is not a formal
+generalization guarantee. The sketch is not used as exact final
+curvature. Additional capacity can improve or worsen test loss.
+
+For the final disjoint complement Q, let A be the global parent
+design and Z the accepted canonical local-node design. Z has
+at most 2/4 nonzero nodal functions per family/resolution at a
+row, often fewer when only patches are selected. Carry forward
+the exact Stage215 pilot moments; accumulate the base Gram and
+response with BLAS and accumulate Z^T A, Z^T Z and Z^T Y using
+only actually active local nodes. A native row-local kernel
+shares the nested raw/rank coordinate search with the base
+renderer and updates local moments without storing Z. The
+fallback builds bounded CSR local matrices. Solve the original
+regularized block system by eliminating the dense parent Gram
+and solving the local Schur complement; the original coefficient
+order, penalty and portable recipe representation are unchanged.
+The final residual certificate is evaluated in the original
+block coordinates; numerical failure falls back to Stage216.
+This avoids dense per-row local evaluation and local Gram
+multiplication, not all dense matrices: parent and final
+coefficient-space Schur matrices remain dense, as does the
+existing pilot ledger.
+
+With p parent columns, q added local nodes, average a actual
+local nonzeros per row and K outputs, the complement accumulation
+arithmetic changes from O(n_Q((p+q)^2+(p+q)K)) to
+O(n_Q(p^2+pK+ap+a^2+aK)) plus coordinate/support lookup and
+block solves. Workspace is bounded by the original 4096-row
+parent design and small coefficient moments; the native path
+does not materialize the local design. The structure work
+depends on the same logarithmic-size pilot and bounded family,
+resolution, shortlist and round caps. The full-data fit still
+requires a linear pass. No claim that total work is polylogarithmic
+or that the additional capacity is free.

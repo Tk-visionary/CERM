@@ -38,6 +38,9 @@ class ReferenceHeads:
         if mo215 in ("moment","compiled"):
             mo213=mo215
         mo216=os.environ.get("CERM_MULTIOUTPUT_216","off")
+        mo217=os.environ.get("CERM_MULTIOUTPUT_217","off")
+        if mo217 in ("multi","compact"):
+            mo216="auto"
         if mo216 in ("overlap","auto","fused"):
             mo215="moment";mo213="moment"
         if mo213 in ("shared","informative","moment","compiled"):
@@ -49,7 +52,8 @@ class ReferenceHeads:
             if mo213 in ("shared","informative","moment","compiled"):
                 selected,basis_diag=solve(X,y,self.seed,mo_mode,discovery=mo213,
                                           ledger=mo215 in ("moment","compiled"),
-                                          matrixfree=mo216 if mo216 in ("overlap","auto","fused") else None)
+                                          matrixfree=mo216 if mo216 in ("overlap","auto","fused") else None,
+                                          space=mo217 if mo217 in ("multi","compact") else None)
             else:
                 selected,basis_diag=solve(X,y,self.seed,mo_mode)
             if selected is not None:

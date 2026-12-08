@@ -865,3 +865,90 @@ cross-family blocks are not assumed absent. No comparison against
 a materialized full population design; Stage215 already streams.
 The memory/timing comparison is one isolated synthetic stress
 case, not a representative real-data benchmark.
+
+
+## Stage217 adaptive shared local spaces
+
+Frozen Stage216 auto compared with Stage217 multi and compact.
+Warm single-thread paired alternating process CPU medians.
+Development used only seeds21301/21302 and the existing
+training-only real development splits. Whole coarse-space
+replacement, replacing only the second residual block, individual
+patch ranking and exact full-patch preliminary moments were
+rejected as slower or less accurate. The final policy compares
+two nested resolutions using sparse diagonal/response moments,
+restricted joint conditional sketches, exact prefix guards and
+native sparse local complement statistics. Retained trial
+snapshots permit reproduction of the non-shipped controls:
+direction (up to two more Stage214-style residual-direction
+rounds, 32 each, same total 64-column cap), and multi_dense
+(identical multi search with Stage216 final solver instead of
+the new local block accumulator). Equal caps do not mean equal
+realized model widths or identical runtime. In development,
+multi/compact/direction RMSE ratios on 12 synthetic cases
+were .812328/.856583/.818032; CPU ratios
+1.723253/1.338829/1.760643. Settings frozen before confirmation
+seeds; no selection tuning on the following test results.
+
+| Panel | Multi RMSE / Stage216 | Compact RMSE / Stage216 | Multi CPU / Stage216 | Compact CPU / Stage216 |
+| --- | ---: | ---: | ---: | ---: |
+| New synthetic18, OpenBLAS | .839196 | .890657 | 1.886084 | 1.448247 |
+| New signal families6, OpenBLAS | .926924 | .948708 | 1.901799 | 1.460114 |
+| Reused external3, OpenBLAS | .984166 | 1.044353 | 2.050450 | 1.501146 |
+| Reused external3, system BLAS | .984166 | 1.044353 | 2.043044 | 1.483263 |
+| Reused large scaling3 | .899255 | .931280 | 1.585425 | 1.403594 |
+| Reused output scaling4 | .928206 | .962999 | 1.889533 | 1.440708 |
+
+Geometric means, three timing repetitions per case. Synthetic18:
+seeds21751/21752/21753, 32768 train,4096 test, 2/8 outputs and
+global/local/heteroskedastic nonlinear signal families. Both modes
+improved all18; mean accepted nodes59.78/28.67. Direction control
+RMSE .828911, CPU1.978898 vs Stage216; multi RMSE1.012407 and
+CPU .953098 vs direction. Thus the shared space does not establish
+universal superiority to additional learned directions. The new
+signal panel uses three seeds21781/21782/21783, 32768 rows,
+8 outputs, compact piecewise-linear pair patches and high-frequency
+oscillatory functions. Multi vs direction: patch RMSE .966580,
+oscillation RMSE1.133466. All six better than Stage216, but the
+direction control is better overall in that panel. Local support
+provides a useful inductive bias for spatially localized signal;
+globally oscillatory structures can favor learned directions.
+
+| Reused external / OpenBLAS | Stage216 RMSE | Multi RMSE | Compact RMSE | Direction RMSE | Stage216 CPU s | Multi CPU s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Air pollution | 57.478671 | 57.983992 | 58.453650 | 57.478671 | .13374 | .31438 |
+| Parkinsons | 18.531909 | 18.231170 | 21.288983 | 17.724336 | .09208 | .20033 |
+| SARCOS | 1.986857 | 1.908430 | 1.937175 | 1.932530 | .27964 | .47142 |
+
+Air pollution worsens slightly; compact Parkinsons worsens
+14.88% under patient-disjoint evaluation. Multi Parkinsons
+remains worse than the original basic reference and previous
+HGB (16.94/10.74). SARCOS improves 3.95% over Stage216 but
+remains worse than previous HGB150 (1.4902). These are reused
+real data splits, not new independent generalization evidence.
+No new GBDT comparison.
+
+| Reused large synthetic | Search rows | Stage216 RMSE | Multi RMSE | Compact RMSE | Stage216 CPU s | Multi CPU s | Multi dense CPU s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 65536 | 8192 | .345651 | .316462 | .323951 | .20593 | .37291 | .46900 |
+| 131072 | 9248 | .354974 | .317263 | .328615 | .36697 | .56797 | .76260 |
+| 262144 | 10368 | .350332 | .311332 | .326130 | .64592 | .91839 | 1.0724 |
+
+The native sparse-local accumulator preserves the exact expanded
+dictionary objective and reduces total fit CPU relative to its
+identical-search dense-refit control by 9.65% on synthetic18,
+20.25% on large scaling3, and 4.48% on output scaling4
+(geometric ratios .903472/.797464/.955191). The large panel
+is one reused seed; at262144 the new local columns have
+8.33% nonzeros on complement rows. SARCOS local density5.52%.
+The added exploration still makes Stage217 slower than Stage216
+overall. Both modes remain experimental and off by default.
+The outer pilot is unchanged, not enlarged for precision.
+Final cleanup removed rejected/control routes; replay of all
+54 new synthetic cases (three retained arms) exactly preserved
+RMSEs, accepted widths and patch histories from frozen trials.
+The additional explicit same-dictionary sparse/dense prediction
+audit covered 28 cases (new synthetic18, external3, large3,
+output scaling4); maximum absolute prediction difference
+7.18e-10. The portable representation and both readers
+agreed with the respective fitted predictions.

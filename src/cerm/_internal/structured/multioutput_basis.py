@@ -251,7 +251,7 @@ def shared_pair_screen(C,r,seed):
     return sorted(result,reverse=True)
 
 
-def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None,ledger=False):
+def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None,ledger=False,space=None):
     n,d=X.shape;k=Y.shape[1]
     if n<256 or n>100000 or d>64 or k>64 or n*(3*d+97)>20000000:
         return None,dict(multioutput_structure="not_applicable")
@@ -403,6 +403,17 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None,
                 if best is not None:
                     _,size=best
                     g.active+=recs+selected[:size];basis.width_=len(g.active)
+                    if space in ("multi","compact"):
+                        from .shared_spaces217 import grow_spaces
+                        # Preserve the strong learned parent directions.
+                        cross=update.cross[:,:size]
+                        GG=np.block([[G0,cross],[cross.T,update.gram[:size,:size]]])
+                        HH=np.vstack([H0,update.rhs[:size]])
+                        return grow_spaces(basis,np.column_stack([J,U[:,:size]]),
+                                           np.column_stack([K,W[:,:size]]),C,D,Ya,Yb,
+                                           GG,HH,update.factor(L0,size),update.coefficients(size),seed,
+                                           selection_only=selection_only,history=history,
+                                           initial_added=q+size,rounds=1 if space=="compact" else 2,budget=32 if space=="compact" else 64,started_at=t)
                     if selection_only:
                         diag=dict(multioutput_structure="accepted",history211=history,
                                   inner_rows=len(a),validation_rows=len(b),
@@ -442,6 +453,16 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None,
     else:
         _,extra,BB,name,stats,q,_=chosen
         g.active+=extra;basis.width_=len(g.active)
+        if space in ("multi","compact"):
+            from .shared_spaces217 import grow_spaces
+            AA=chosen[6]
+            cross=stats.cross[:,:q]
+            GG=np.block([[G,cross],[cross.T,stats.gram[:q,:q]]])
+            HH=np.vstack([H,stats.rhs[:q]])
+            return grow_spaces(basis,np.column_stack([A,AA[:,:q]]),np.column_stack([B,BB[:,:q]]),
+                               C,D,Ya,Yb,GG,HH,stats.factor(L,q),stats.coefficients(q),seed,
+                               selection_only=selection_only,history=history,
+                               initial_added=q,rounds=1 if space=="compact" else 2,budget=32 if space=="compact" else 64,started_at=t)
         if selection_only:
             diagnostics.update(multioutput_structure="accepted",selected_structure=name,extra_shapes=len(extra))
             M=None
@@ -464,7 +485,7 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None,
     return (basis,beta,diagnostics),diagnostics
 
 
-def fit_logarithmic_multioutput(X,Y,seed,mode,*,discovery=None,ledger=False,matrixfree=None):
+def fit_logarithmic_multioutput(X,Y,seed,mode,*,discovery=None,ledger=False,matrixfree=None,space=None):
     from .logarithmic_search import pilot_rows, uniform_pilot, final_moments
     n,d=X.shape;k=Y.shape[1]
     if n<256 or d>64 or k>64:
@@ -472,7 +493,7 @@ def fit_logarithmic_multioutput(X,Y,seed,mode,*,discovery=None,ledger=False,matr
     t=time.process_time()
     m=pilot_rows(n)
     if m==n:
-        selected,diag=fit_multioutput_profile(X,Y,seed,"fast",discovery=discovery,ledger=ledger)
+        selected,diag=fit_multioutput_profile(X,Y,seed,"fast",discovery=discovery,ledger=ledger,space=space)
         diag.update(search_rows=n,search_fraction=1.,logarithmic_pilot=False)
         if ledger and selected is not None:
             diag.update(reused_fit_rows=0,refit_rows=0,exact_moment_ledger=False)
@@ -483,7 +504,7 @@ def fit_logarithmic_multioutput(X,Y,seed,mode,*,discovery=None,ledger=False,matr
     Xp,Yp=X[ix],Y[ix]
     if m>100000 or m*(3*d+97)>20000000:
         return None,dict(multioutput_structure="not_applicable")
-    selected,diag=fit_multioutput_profile(Xp,Yp,seed,mode,selection_only=True,discovery=discovery,ledger=ledger)
+    selected,diag=fit_multioutput_profile(Xp,Yp,seed,mode,selection_only=True,discovery=discovery,ledger=ledger,space=space)
     M=None
     if selected is None:
         # Even a rejection keeps structure work within the same sampled
@@ -506,7 +527,11 @@ def fit_logarithmic_multioutput(X,Y,seed,mode,*,discovery=None,ledger=False,matr
         from .moment_discovery import CompiledDictionary
         renderer=CompiledDictionary(basis.grammar.active,d,basis.grammar.eval)
     solved=None
-    if matrixfree in ("overlap","auto") and M is not None:
+    if space in ("multi","compact") and M is not None and diag.get("space_nodes",0)>=8:
+        from .local_refit217 import local_complement
+        solved,info=local_complement(basis,X,Y,ix,M,diag["space_nodes"])
+        diag.update(info)
+    if solved is None and matrixfree in ("overlap","auto") and M is not None:
         from .matrixfree216 import solve_overlap
         solved,info=solve_overlap(basis,X,Y,ix,M,adaptive=matrixfree=="auto")
         diag.update(info)
