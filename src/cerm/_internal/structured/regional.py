@@ -14,8 +14,7 @@ from .signal_tree import SignalPartition
 
 def subset(C,ix):return tuple(z[ix] for z in C)
 def localcoords(C):return (C[0],C[1],np.clip(C[2],-1.25,1.25),C[3])
-def chol(A):return cholesky(sym(A),lower=True,check_finite=False)
-def inv(L,b):return cho_solve((L,True),b,check_finite=False)
+from .linear_algebra import chol,inv
 def root_pen(k,lam):
  p=np.full(k,lam);p[0]=max(1e-9,lam*1e-6);return p
 
@@ -130,13 +129,8 @@ def grow(C,V,r,v,seed,max_steps=6,pilot_cap=256,lam=.5,rich=True):
  return active[:best],G.A[:,:best].copy(),B[:,:best].copy(),best_coef,dict(n=n,pilot=len(ix),pool_width=1+sum(len(g) for g in groups),width=best,attempts=attempts,gram_pairs=G.work,feature_values=materialized,base_loss=base_loss,local_loss=best_loss)
 
 def schur(root,regions,lam,local_lam,mode='joint'):
- H,h,c=root;H0=H+np.diag(root_pen(len(h),lam))
- M=H0.copy();b=h.copy();solves=[]
- for C,D,e in regions:
-  L=chol(D+local_lam*np.eye(len(e)));P=inv(L,C.T);q=inv(L,e)
-  M-=C@P;b-=C@q;solves.append((P,q))
- z=inv(chol(M if mode=='joint' else H0),b if mode=='joint' else h)
- return z,[q-P@z for P,q in solves]
+ from .optimizers import solve_partitioned
+ return solve_partitioned(root,regions,root_pen(len(root[1]),lam),local_lam,mode)
 def moment_loss(root,regions,z,coeff):
  H,h,c=root
  loss=c-2*h@z+z@H@z

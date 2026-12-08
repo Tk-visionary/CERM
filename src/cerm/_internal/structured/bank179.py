@@ -18,7 +18,7 @@ def variogram(U,r,seed,cap):
  X=(U[I]-U[J])**2;y=(r[I]-r[J])**2
  scale=np.maximum(X.mean(0),1e-8);X=X/scale;y=np.minimum(y,np.quantile(y,.95));y/=max(y.mean(),1e-12)
  D=np.column_stack([np.ones(len(y)),X]);pen=np.diag(np.r_[.001,np.full(d,.03*len(y))])
- beta=nnls(np.row_stack([D,np.sqrt(pen)]),np.r_[y,np.zeros(d+1)])[0][1:]
+ beta=nnls(np.vstack([D,np.sqrt(pen)]),np.r_[y,np.zeros(d+1)])[0][1:]
  return np.sqrt(np.clip(.35+.65*beta/max(beta.mean(),1e-12),.35,4.))
 
 def geometries(m,A,B,beta,r,coords,keep,cap):

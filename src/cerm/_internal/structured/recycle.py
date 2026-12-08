@@ -25,7 +25,7 @@ class Space:
   # X order remains root then accepted local columns. When another region
   # changes the root solution, residual changes without local X change.
   if sc.X.shape[1]>self.p:
-   self.C=np.row_stack([self.C,sc.X[:,self.p:].T@self.B]);self.p=sc.X.shape[1]
+   self.C=np.vstack([self.C,sc.X[:,self.p:].T@self.B]);self.p=sc.X.shape[1]
   self.h+=self.B.T@(sc.r-self.r);self.r=sc.r.copy()
   K=sym(self.D-self.C.T@inv(sc.L,self.C));out=[]
   for k in self.ks:

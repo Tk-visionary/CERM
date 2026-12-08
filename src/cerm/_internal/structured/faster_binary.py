@@ -1,3 +1,4 @@
+from .losses import LOGISTIC
 import time
 from .logistic import *
 from .fast_logistic import fit,hessian,extend
@@ -81,13 +82,13 @@ class FasterBinary(Binary):
    out.append(z[:,None])
   return np.column_stack(out)
  def predict_proba(self,X):
-  p=np.clip(expit(self.transform(X)@self.beta),1e-7,1-1e-7)
+  p=np.clip(LOGISTIC.response(self.transform(X)@self.beta),1e-7,1-1e-7)
   return np.column_stack([1-p,p])
  def predict(self,X):return (self.predict_proba(X)[:,1]>=.5).astype(int)
 
 
 def fast_shapes(A,y,b,pen,C,ix,seed,budget,lam,cache):
- f=A@b;p=expit(f);r=y-p;w=np.maximum(p*expit(-f),1e-12)
+ f=A@b;r,w=LOGISTIC.newton_terms(y,f);w=np.maximum(w,1e-12)
  H=chol(sym(A.T@(w[:,None]*A))+np.diag(pen))
  # Current active gradient is nonzero only by numerical optimizer tolerance.
  # Include it in the quadratic profiled gradient to make score exact for

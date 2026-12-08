@@ -1,3 +1,4 @@
+from .losses import LOGISTIC
 import time, numpy as np
 from .faster_binary import FasterBinary
 from .logistic import *
@@ -124,7 +125,7 @@ class AdaptiveBinary(FasterBinary):
 
 def fast_shapes_shared(A,y,b,pen,C,ix,seed,budget,lam,cache,context=None):
  if context is None:
-  f=A@b;p=expit(f);r=y-p;w=np.maximum(p*expit(-f),1e-12)
+  f=A@b;r,w=LOGISTIC.newton_terms(y,f);w=np.maximum(w,1e-12)
   H=chol(sym(A.T@(w[:,None]*A))+np.diag(pen))
  else:H,w,r=context
  # Current active gradient is nonzero only by numerical optimizer tolerance.

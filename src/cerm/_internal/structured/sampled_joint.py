@@ -6,6 +6,7 @@ transformed moment sums conditional on frozen geometry.
 import numpy as np
 from scipy.spatial import cKDTree
 from scipy.sparse import csr_matrix
+from .optimizers import solve_mixed_moments
 from .regional import chol,inv
 from .fast_neighbors import weights
 from .joint_smoother import solve as oldsolve
@@ -38,5 +39,5 @@ def solve(m,A,y,beta,geo,pen,etas,cap=512):
  H=A.T@A;h=A.T@y;G=D.T@D*(n/len(ids));g=D.T@v*(n/len(ids))
  out={0.:beta}
  for a in etas:
-  if a:out[a]=inv(chol((1-a)*H+a*G+np.diag(pen)),(1-a)*h+a*g)
+  if a:out[a]=solve_mixed_moments(H,h,G,g,pen,a)
  return out

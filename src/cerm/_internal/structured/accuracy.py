@@ -8,6 +8,8 @@ from scipy.linalg import eigh
 from .regional import chol,inv,subset,localcoords,matrix,bounds
 from .growth import hats,lattice
 from .joint import RegionalJoint
+from .losses import SQUARED
+from .optimizers import fit_coefficients,solve_moments
 
 def design(m,X,spec):
  C=m.grammar.coords(X);R=C[0];F=m.grammar.matrix(C,m.grammar.active);C=localcoords(C)
@@ -18,9 +20,10 @@ def design(m,X,spec):
  return np.column_stack(out)
 
 def fit(A,y,p,extra=None):
+ if extra is None:return fit_coefficients(SQUARED,A,y,p)
  H=A.T@A+np.diag(p);h=A.T@y
- if extra is not None:H=H+extra[0];h=h+extra[1]
- return inv(chol(H),h)
+ H=H+extra[0];h=h+extra[1]
+ return solve_moments(H,h,np.zeros_like(p))
 
 def safe(z,s,spec):
  k=s

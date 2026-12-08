@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Share private structured squared/logistic loss contracts, coefficient solvers,
+  active-space linear algebra and regional moment elimination. Preserve
+  Stage182/188/191 selection and public estimator behavior.
+
 - Add opt-in `CERMStructuredRegressor` (Stage182) and
   `CERMAdaptiveClassifier` (Stage186/188 and Stage191 histogram correction).
 - Share structured basis compilation, conditional statistics and optional

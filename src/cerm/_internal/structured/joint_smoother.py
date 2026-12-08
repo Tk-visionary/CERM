@@ -6,6 +6,7 @@ import time
 import numpy as np
 from scipy.spatial import cKDTree
 from scipy.sparse import csr_matrix
+from .optimizers import solve_mixed_moments
 from .regional import chol,inv,root_pen
 from .accuracy import design,safe
 from .adaptive_views import metric
@@ -60,7 +61,7 @@ def solve(m,A,y,beta,geo,pen,etas):
  out={0.:beta}
  for eta in etas:
   if eta==0:continue
-  out[eta]=inv(chol((1-eta)*H+eta*G+np.diag(pen)),(1-eta)*h+eta*g)
+  out[eta]=solve_mixed_moments(H,h,G,g,pen,eta)
  return out
 
 def tupleize(a):return tuple(tupleize(x) for x in a) if isinstance(a,(list,tuple)) else a

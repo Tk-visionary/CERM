@@ -103,3 +103,44 @@ and at most sorting-related logarithmic factors in preprocessing. Existing
 active Gram costs depend on width (quadratic construction, cubic direct
 factorization). This is not a bound when those parameters grow with n.
 No n-by-n donor search is required by the binary histogram path.
+
+## Internal loss and coefficient solver interface
+
+The new structured family shares a private coefficient-optimization layer.
+This is not a new public estimator or a change in strategy selection.
+The common `Loss` protocol defines pointwise loss (one contribution per
+observation), summed value, an intercept initializer and the mapping from
+raw scores to predictions. `SmoothScalarLoss` additionally supplies a
+negative gradient and nonnegative diagonal curvature. Penalties are owned
+by the solver, not by the loss.
+
+For a fixed design A, raw score f = A beta and diagonal ridge Lambda,
+the optimized criterion is the summed loss plus beta' Lambda beta / 2.
+If r is the negative loss gradient and w the diagonal curvature, the
+Newton system uses A' r - Lambda beta and A' diag(w) A + Lambda.
+The scalar Newton solver applies that Hessian to vectors without
+materializing it on every iteration. Adaptive PCG, previous curvature
+preconditioners, Cholesky fallback and actual-objective line search are
+retained. A small curvature floor is a solver safeguard, not a change in
+the loss definition. Iteration limits remain, so this is not a universal
+convergence guarantee.
+
+- Squared loss is half squared error. Exact normal-moment solves, disjoint
+  regional Schur elimination and the Stage182 sampled-LOO mixture are
+  available directly from moments; no row-design reconstruction is needed.
+- Binary logistic loss is Bernoulli negative log likelihood. The
+  Stage188 Newton/PCG and direct fallback routes use the common loss
+  interface. Stage191 keeps its specialized sparse bin-moment step and
+  its historical floating-point curvature convention.
+- The generic scalar coefficient solver is also tested using a test-only
+  Poisson loss implementation against an independent BFGS solve. This does
+  not expose a new Poisson estimator or establish its predictive quality.
+
+The basis compiler and structure-selection policy remain specialized:
+the binary initial compiler still uses its squared-loss warm start.
+Regression retains its residual donor correction. The unified layer does
+not replace these with a single dense solver. Future coupled-output losses
+(such as softmax) need block curvature actions and a vector-head solver;
+multilabel/multi-output, nonsmooth quantile optimization, sample weights,
+offsets and categorical preprocessing are separate migration steps.
+Existing public constructors and legacy estimators are unchanged.

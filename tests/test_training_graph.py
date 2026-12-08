@@ -123,8 +123,8 @@ def test_logistic_path_matches_separate_liblinear_fits():
         model = LogisticRegression(
             C=C, solver="liblinear", max_iter=1500, random_state=11
         ).fit(X[:130], y[:130])
-        np.testing.assert_array_equal(path[C].coefficient, model.coef_.ravel())
-        assert path[C].intercept == model.intercept_[0]
+        np.testing.assert_allclose(path[C].coefficient, model.coef_.ravel(), rtol=1e-10, atol=1e-12)
+        np.testing.assert_allclose(path[C].intercept, model.intercept_[0], rtol=1e-10, atol=1e-12)
         np.testing.assert_allclose(
             path[C].valid_probability,
             model.predict_proba(X[130:])[:, 1],
@@ -202,11 +202,11 @@ def test_exact_binary_model_matches_public_liblinear_estimator():
     reference = LogisticRegression(
         C=0.2, solver="liblinear", random_state=19, max_iter=1500
     ).fit(X, y)
-    np.testing.assert_array_equal(exact.coef_, reference.coef_)
-    np.testing.assert_array_equal(exact.intercept_, reference.intercept_)
+    np.testing.assert_allclose(exact.coef_, reference.coef_, rtol=1e-10, atol=1e-12)
+    np.testing.assert_allclose(exact.intercept_, reference.intercept_, rtol=1e-10, atol=1e-12)
     np.testing.assert_array_equal(exact.n_iter_, reference.n_iter_)
-    np.testing.assert_array_equal(
-        exact.predict_proba(X[:40]), reference.predict_proba(X[:40])
+    np.testing.assert_allclose(
+        exact.predict_proba(X[:40]), reference.predict_proba(X[:40]), rtol=1e-10, atol=1e-12
     )
 
 

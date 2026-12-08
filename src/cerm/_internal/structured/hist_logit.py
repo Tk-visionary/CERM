@@ -6,6 +6,7 @@ from functools import lru_cache
 from scipy.special import expit
 from scipy.linalg import solve
 from .model187 import AdaptiveBinary
+from .losses import LOGISTIC
 from .local_logit import calibrate
 
 def coord(C,f,mode,scale):
@@ -30,14 +31,14 @@ def moment(ids,r,w,size):
 def offset(ids,f,y,k,d,lam,iterations=1):
  R=roughness(k,d,lam);q=np.zeros(k**d)
  for _ in range(iterations):
-  p=expit(f+q[ids]);h,v=moment(ids,y-p,p*(1-p),len(q))
+  r,w=LOGISTIC.histogram_terms(y,f+q[ids]);h,v=moment(ids,r,w,len(q))
   H=R+np.diag(v);g=h-R@q
   step=solve(H,g,assume_a='pos',check_finite=False)
   q=np.clip(q+np.clip(step,-2.,2.),-3.,3.)
  return q
 
 def candidates(C,f,y,wide=True,keep=12):
- p=expit(f);r=y-p;w=p*(1-p);out=[]
+ r,w=LOGISTIC.histogram_terms(y,f);out=[]
  scale=max(float(np.std(f)),.5)
  for mode in ('rank','raw','logit'):
   U=coord(C,f,mode,scale);d=U.shape[1];axes=[]
@@ -71,15 +72,15 @@ class Hist(AdaptiveBinary):
   self.calibration=(1.,0.)
   if self.cal:
    _,s,z=calibrate(yb,v,self.guard)
-   if np.mean(np.logaddexp(0,v)-yb*v)<.15:self.calibration=(s,z);f=s*f+z;v=s*v+z
+   if np.mean(LOGISTIC.pointwise(yb,v))<.15:self.calibration=(s,z);f=s*f+z;v=s*v+z
   for _ in range(self.rounds):
-   old=np.logaddexp(0,v)-yb*v;best=None;score=0.
+   old=LOGISTIC.pointwise(yb,v);best=None;score=0.
    for _,mode,ax,k,scale in candidates(C,f,ya,self.wide):
     U=coord(C,f,mode,scale);W=coord(V,v,mode,scale)
     ia=bins(U,ax,k);ib=bins(W,ax,k)
     q=offset(ia,f,ya,k,len(ax),self.hl,self.iterations)
     for amp in (.5,1.):
-     vv=v+amp*q[ib];g=old-(np.logaddexp(0,vv)-yb*vv)
+     vv=v+amp*q[ib];g=old-(LOGISTIC.pointwise(yb,vv))
      z=float(g.mean()-self.guard*g.std()/np.sqrt(len(v))-.001*old.mean())
      if z>score:score=z;best=(mode,ax,k,scale,amp,q,ia,ib)
    if best is None:break
@@ -98,4 +99,4 @@ class Hist(AdaptiveBinary):
    C=self.m.grammar.coords(X)
    for (mode,ax,k,scale,amp),q in zip(self.hrecs,self.hcoef):
     f+=amp*q[bins(coord(C,f,mode,scale),ax,k)]
-  p=np.clip(expit(f),1e-7,1-1e-7);return np.c_[1-p,p]
+  p=np.clip(LOGISTIC.response(f),1e-7,1-1e-7);return np.c_[1-p,p]

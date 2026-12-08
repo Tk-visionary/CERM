@@ -14,19 +14,22 @@ from .stochastic_space import directions
 from .joint import RegionalJoint
 from .accuracy import design
 
+from .losses import LOGISTIC
+from .optimizers import penalized_value
+
 def loss(y,f):
- return float(np.sum(np.logaddexp(0.,f)-y*f))
+ return LOGISTIC.value(y,f)
 def objective(A,y,b,p):
- return loss(y,A@b)+.5*float((p*b)@b)
+ return penalized_value(LOGISTIC,y,A@b,b,p)
 
 def fit_logit(A,y,pen,b=None,maxiter=35):
  b=np.zeros(A.shape[1]) if b is None else np.array(b,copy=True)
  if not np.any(b):
-  q=np.clip(y.mean(),1e-5,1-1e-5);b[0]=np.log(q/(1-q))
+  b[0]=LOGISTIC.initial_intercept(y)
  f=A@b;v=objective(A,y,b,pen)
  for _ in range(maxiter):
-  p=expit(f);w=np.maximum(expit(f)*expit(-f),1e-12)
-  g=A.T@(y-p)-pen*b
+  r,w=LOGISTIC.newton_terms(y,f);w=np.maximum(w,1e-12)
+  g=A.T@r-pen*b
   if np.max(abs(g))<1e-7:break
   H=sym(A.T@(w[:,None]*A))+np.diag(pen)
   z=inv(chol(H),g);s=1.
@@ -46,7 +49,7 @@ def weighted_mom(A,r,w,t,K):
  return C,D,h,mu
 
 def shapes(A,y,b,pen,C,ix,seed,budget,lam):
- f=A@b;p=expit(f);r=y-p;w=np.maximum(p*expit(-f),1e-12)
+ f=A@b;r,w=LOGISTIC.newton_terms(y,f);w=np.maximum(w,1e-12)
  H=chol(sym(A.T@(w[:,None]*A))+np.diag(pen))
  # Current active gradient is nonzero only by numerical optimizer tolerance.
  # Include it in the quadratic profiled gradient to make score exact for
@@ -96,7 +99,7 @@ class Binary:
    for i,ia,ib in regions:
     pool=shapes(A,y[a],c,pen,Ca,ia,self.seed+18301+step*173+i*719,self.budget,lam)
     if not pool:continue
-    f=A@c;p=expit(f);w=np.maximum(p*expit(-f),1e-12);r=y[a]-p
+    f=A@c;r,w=LOGISTIC.newton_terms(y[a],f);w=np.maximum(w,1e-12)
     H=chol(sym(A.T@(w[:,None]*A))+np.diag(pen))
     best=None
     for g,rec in pool[:6]:
@@ -126,7 +129,7 @@ class Binary:
    out.append(z[:,None])
   return np.column_stack(out)
  def predict_proba(self,X):
-  p=np.clip(expit(self.transform(X)@self.beta),1e-7,1-1e-7)
+  p=np.clip(LOGISTIC.response(self.transform(X)@self.beta),1e-7,1-1e-7)
   return np.column_stack([1-p,p])
  def predict(self,X):return (self.predict_proba(X)[:,1]>=.5).astype(int)
 

@@ -50,7 +50,7 @@ def variogram(U,r):
  y/=max(y.mean(),1e-12)
  D=np.column_stack([np.ones(len(y)),X])
  pen=np.diag(np.r_[.001,np.full(d,.03*len(y))])
- beta=nnls(np.row_stack([D,np.sqrt(pen)]),np.r_[y,np.zeros(d+1)])[0][1:]
+ beta=nnls(np.vstack([D,np.sqrt(pen)]),np.r_[y,np.zeros(d+1)])[0][1:]
  # Retain all directions, bounded anisotropy.
  a=beta/max(beta.mean(),1e-12)
  return np.sqrt(np.clip(.35+.65*a,.35,4.))
@@ -91,7 +91,7 @@ def fit_weights(P,e):
  # Mild ridge, nonnegative amplitudes; no unstable cancellation.
  if P.shape[1]==0:return np.empty(0)
  H=np.sqrt(.05*max(float(e@e),1e-20))*np.eye(P.shape[1])
- w=nnls(np.row_stack([P,H]),np.r_[e,np.zeros(P.shape[1])])[0]
+ w=nnls(np.vstack([P,H]),np.r_[e,np.zeros(P.shape[1])])[0]
  if w.sum()>1.5:w*=1.5/w.sum()
  return w
 
