@@ -35,7 +35,7 @@ and multi-output workflows should use the two primary classes.
 The legacy engine is retained temporarily because offsets/exposure,
 embedding policies, portable/native deployment and advanced compatibility
 are not fully migrated. The new defaults now accept wide dense tables
-and support independent held-out scalar residual distribution calibration;
+and support independent held-out scalar/multi-output residual distribution calibration;
 these are different algorithms from the historical ones. Routine users no longer import or initialize these modules.
 
 Historical full documentation and examples are preserved in the

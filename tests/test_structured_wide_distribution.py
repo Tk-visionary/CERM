@@ -169,7 +169,7 @@ def test_public_distribution_contract_and_refit_invalidation():
     with pytest.raises(NotFittedError):m.predict_survival(v)
 
 
-def test_nonnegative_and_scalar_only_calibration():
+def test_nonnegative_and_multi_quantile_rejection():
     rng,X,f=sample(n=180,d=5)
     y=rng.poisson(np.exp(np.clip(f,-1,1)))
     m=R(loss="poisson").fit(X[:80],y[:80])
@@ -180,7 +180,7 @@ def test_nonnegative_and_scalar_only_calibration():
     assert (m.predict_interval(X[140:],.999)[:,0]==0).all()
     assert np.isposinf(m.predict_interval(X[140:],.999)[:,1]).all()
     with pytest.raises(ValueError):m.calibrate_distribution(X[80:140],-np.ones(60))
-    for m,t in [(R(),np.c_[f,f*f]),(R(loss="multi_quantile"),f)]:
+    for m,t in [(R(loss="multi_quantile"),f)]:
         m.fit(X[:80],t[:80])
         with pytest.raises(ValueError,match="scalar"):
             m.calibrate_distribution(X[80:140],t[80:140])

@@ -44,9 +44,10 @@ Multiple continuous target columns select multi-output squared regression.
 Both estimators accept `sample_weight`; the nonuniform-weight path uses
 the reference solver. Numeric missing entries and scalar categorical
 features are adapted using training data only. Wide tables use bounded
-supervised feature screening and optional residual projections. Scalar
-regressors support conditional residual distributions and conformal prediction
-intervals after independent held-out calibration.
+supervised feature screening and optional residual projections. Scalar and multi-output
+regressors support conditional residual marginal distributions and conformal
+prediction intervals (including simultaneous regions and weighted calibration)
+after independent held-out calibration.
 
 ## Documentation
 
