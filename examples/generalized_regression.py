@@ -3,7 +3,7 @@
 import numpy as np
 from sklearn.model_selection import train_test_split
 
-from cerm import CERMGeneralizedRegressor
+from cerm import CERMRegressor
 
 rng = np.random.default_rng(7)
 X = rng.normal(size=(800, 6))
@@ -12,20 +12,14 @@ X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=0.25, random_state=7
 )
 
-median = CERMGeneralizedRegressor(
+median = CERMRegressor(
     loss="quantile",
     quantile=0.5,
-    preset="balanced",
-    max_features=6,
-    max_interactions=4,
 ).fit(X_train, y_train)
 
-upper = CERMGeneralizedRegressor(
+upper = CERMRegressor(
     loss="quantile",
     quantile=0.9,
-    preset="balanced",
-    max_features=6,
-    max_interactions=4,
 ).fit(X_train, y_train)
 
 print("median predictions:", median.predict(X_test[:5]))

@@ -124,8 +124,8 @@ Nonuniform weights and vector losses use the reference compiler.
 Both estimators support sklearn clone/get_params/set_params, trusted
 pickle/joblib persistence and metadata routing where sklearn exposes it.
 The [task matrix](tasks.md) and [limitations](limitations.md) describe
-supported domains and shapes. Legacy methods and constructor parameters
-are not silently translated; see [migration](legacy.md).
+supported domains and shapes. Historical methods and constructor parameters
+are not silently translated; see the migration notes below.
 
 
 ## Portable inference
@@ -171,3 +171,29 @@ The portable representation is not ONNX, a C/C++ ABI, or the former
 finite-state portable program format. Cross-version migration beyond
 format v1 is not yet established. See [architecture](architecture.md)
 and [limitations](limitations.md).
+
+
+## Migration from older engines
+
+Stage205 removes the historical finite-state classifier, fused residual
+regressor, previous perturbation/ridge/generalized/multi-task engines
+and their private implementation modules. Use the primary classes
+for every supported task:
+
+| Former usage | Current usage |
+| --- | --- |
+| CERMFusedRegressor / CERMRidgeRegressor / CERMAdaptiveRegressor | CERMRegressor() |
+| CERMGeneralizedRegressor | CERMRegressor(loss=...) |
+| CERMMultiOutputRegressor | CERMRegressor().fit(X, Y) |
+| CERMMultiLabelClassifier | CERMClassifier().fit(X, Y) |
+| CERMSearchCV | sklearn.model_selection.GridSearchCV with current parameters |
+
+CERMStructuredRegressor and CERMAdaptiveClassifier still name the
+structured implementations. Old constructor options and private
+inspection/compilation methods are not translated. The old cerm.legacy
+namespace and historical class imports no longer exist. Use the
+[Stage204 source snapshot](https://github.com/Tk-visionary/CERM/tree/0420094ffae4363c54094295f176bd27a7bb8dce)
+in a separate environment for old fitted objects and historical export
+formats. No automatic model conversion is claimed: retrain on original
+data and export a new portable v1 model. The Stage204 structured
+portable format and primary estimator signatures are unchanged.

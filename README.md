@@ -79,15 +79,15 @@ checking training-data privacy.
 - [Benchmark evidence](docs/benchmarking.md)
 - [Limitations](docs/limitations.md)
 - [Development and CI](docs/development.md)
-- [Migration from historical engines](docs/legacy.md)
+- [Mathematical scope](docs/guarantees.md)
 
 ## Compatibility
 
-The two default estimator names now use the structured engine.
-Existing finite-state/fused-specific constructors and deployment programs
-remain accessible through `cerm.legacy` during migration. The old advanced
-keyword parameters are not interpreted as new-model options. See the
-[migration guide](docs/legacy.md) before upgrading an existing model.
+The structured engine is now the only implementation. Basic fit/predict
+usage with CERMClassifier and CERMRegressor is unchanged. Historical
+engine classes, advanced options and legacy serialized models are not
+supported by this release. See the [migration notes](docs/api_reference.md#migration-from-older-engines)
+before upgrading.
 
 License: Apache-2.0. See [LICENSE](LICENSE),
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and

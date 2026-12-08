@@ -15,6 +15,4 @@ nav:
   - Benchmarks: benchmarking.md
   - Limitations: limitations.md
   - Development: development.md
-  - Migration:
-      - Legacy compatibility: legacy.md
-      - Historical guarantees: guarantees.md
+  - Mathematical scope: guarantees.md

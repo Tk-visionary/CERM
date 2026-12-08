@@ -12,6 +12,7 @@ import tarfile
 import zipfile
 
 from packaging.metadata import Metadata
+from email.parser import Parser
 
 EXPECTED_NAME = "CERM"
 from check_package import read_version
@@ -30,11 +31,38 @@ def _require_suffixes(names: set[str], suffixes: set[str], kind: str) -> None:
         raise RuntimeError(f"{kind} is missing required files: {missing}")
 
 
+ALLOWED_ROOT = {"__init__.py","_version.py","_show_versions.py",
+                "structured.py","portable_model.py","_internal","_portable"}
+KERNELS = {"hatmom.c","tree.c","native_local.c","split_moments.c"}
+
+
+def check_source_payload(names):
+    files = {name for name in names if name.startswith("cerm/")}
+    for name in files:
+        parts=name.split("/")
+        if len(parts)<2 or parts[1] not in ALLOWED_ROOT:
+            raise RuntimeError(f"unexpected engine file: {name}")
+        if parts[1]=="_internal" and len(parts)>2 and parts[2] not in ("__init__.py","structured",""):
+            raise RuntimeError(f"unexpected private engine file: {name}")
+        if name.endswith((".so",".dll",".dylib",".cpp",".pyd")):
+            raise RuntimeError(f"unexpected packaged native binary/source: {name}")
+    found={name.split("/")[-1] for name in files if name.endswith(".c")}
+    if found!=KERNELS or not all("cerm/_internal/structured/"+k in files for k in KERNELS):
+        raise RuntimeError("incorrect structured kernel payload")
+
+
 def verify_wheel(path: Path) -> None:
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         metadata_names = [name for name in names if name.endswith(".dist-info/METADATA")]
         record_names = [name for name in names if name.endswith(".dist-info/RECORD")]
+        check_source_payload(names)
+        wheels=[n for n in names if n.endswith(".dist-info/WHEEL")]
+        if len(wheels)!=1:
+            raise RuntimeError("wheel must contain exactly one WHEEL record")
+        wheel_meta=Parser().parsestr(archive.read(wheels[0]).decode("utf-8"))
+        if wheel_meta["Root-Is-Purelib"]!="true" or wheel_meta.get_all("Tag")!=["py3-none-any"]:
+            raise RuntimeError("expected one pure Python wheel with optional C source")
         if len(metadata_names) != 1 or len(record_names) != 1:
             raise RuntimeError("wheel must contain exactly one METADATA and RECORD")
 
@@ -94,7 +122,8 @@ def verify_sdist(path: Path) -> None:
         "/src/cerm/_version.py",
         "/src/cerm/portable_model.py",
         "/src/cerm/_portable/runtime.py",
-        "/src/cerm/adaptive_representation.py",
+        "/src/cerm/structured.py",
+        "/scripts/build_portable_runtime.py",
     }
     forbidden_fragments = (
         "/artifacts/",
@@ -111,6 +140,7 @@ def verify_sdist(path: Path) -> None:
     with tarfile.open(path, "r:gz") as archive:
         names = set(archive.getnames())
         _require_suffixes(names, required_suffixes, "sdist")
+        check_source_payload({name.split("/src/",1)[1] for name in names if "/src/cerm/" in name})
         metadata_files = [name for name in names if name.count("/") == 1 and name.endswith("/PKG-INFO")]
         if len(metadata_files) != 1:
             raise RuntimeError("sdist must contain one top-level PKG-INFO")

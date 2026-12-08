@@ -20,9 +20,6 @@ if str(SRC) not in sys.path:
 from cerm import (  # noqa: E402
     CERMClassifier, CERMRegressor, CERMStructuredRegressor, CERMAdaptiveClassifier,
 )
-from cerm.legacy import (  # noqa: E402
-    CERMClassifier as LegacyClassifier, CERMRidgeRegressor, CERMGeneralizedRegressor,
-)
 from cerm._version import __version__  # noqa: E402
 from check_api_contract import check as check_api_contract  # noqa: E402
 
@@ -33,18 +30,6 @@ ESTIMATORS = {
 }
 COMPATIBILITY = [(CERMStructuredRegressor,CERMRegressor),
                  (CERMAdaptiveClassifier,CERMClassifier)]
-
-ALIAS_CASES = {
-    "search_effort": ("preset", "balanced", "balanced"),
-    "state_detail": ("max_bins", "medium", 8),
-    "feature_budget": ("max_features", 7, 7),
-    "interaction_search_features": ("max_interaction_features", 5, 5),
-    "interaction_budget": ("max_interactions", 3, 3),
-    "selection_fraction": ("subsample", 0.75, 0.75),
-    "feature_fraction": ("colsample", 0.75, 0.75),
-    "l2_regularization": ("reg_lambda", 2.0, 2.0),
-    "memory_limit_mb": ("max_memory_mb", 512.0, 512.0),
-}
 
 REQUIRED_PROJECT_URLS = {"Homepage", "Documentation", "Repository", "Issues", "Changelog"}
 
@@ -88,21 +73,6 @@ def check_parameter_inventory() -> None:
     for alias, primary in COMPATIBILITY:
         if constructor_parameters(alias) != constructor_parameters(primary):
             fail(f"Structured compatibility signature differs: {alias.__name__}")
-    for estimator in (LegacyClassifier,CERMRidgeRegressor,CERMGeneralizedRegressor):
-        estimator_name = estimator.__name__
-        parameters = constructor_parameters(estimator)
-        for semantic, (legacy, sample, expected_value) in ALIAS_CASES.items():
-            if semantic not in parameters:
-                continue
-            if legacy not in parameters:
-                fail(f"{estimator_name} exposes {semantic} without historical {legacy}")
-            instance = estimator(**{semantic: sample})
-            actual_value = getattr(instance, legacy)
-            if actual_value != expected_value:
-                fail(
-                    f"{estimator_name} alias {semantic}->{legacy} resolves to "
-                    f"{actual_value!r}, expected {expected_value!r}"
-                )
 
 
 def check_release_metadata() -> None:
@@ -131,7 +101,7 @@ def main() -> None:
     check_release_metadata()
     print(
         "public API checks passed: "
-        f"{len(ESTIMATORS)} estimator signatures, {len(ALIAS_CASES)} aliases, release metadata"
+        f"{len(ESTIMATORS)} estimator signatures, {len(COMPATIBILITY)} structured aliases, release metadata"
     )
 
 

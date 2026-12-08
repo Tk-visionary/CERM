@@ -105,10 +105,14 @@ def main() -> None:
     if offenders:
         fail(f"generated artifacts are present: {offenders[0]}")
 
+    allowed_root = {"__init__.py","_version.py","_show_versions.py",
+                    "structured.py","portable_model.py","_internal","_portable"}
+    if {p.name for p in SRC.iterdir()} != allowed_root:
+        fail("unexpected source module outside the structured engine")
+    if {p.name for p in (SRC / "_internal").iterdir()} != {"__init__.py","structured"}:
+        fail("unexpected private engine module")
     private_import_offenders = []
     for path in SRC.rglob("*.py"):
-        if "_compat" in path.parts:
-            continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("sklearn"):
@@ -120,7 +124,7 @@ def main() -> None:
                     private_import_offenders.append(path)
                     break
     if private_import_offenders:
-        fail(f"private sklearn imports escaped compatibility layer: {private_import_offenders}")
+        fail(f"private sklearn imports are not supported: {private_import_offenders}")
 
     with tempfile.TemporaryDirectory(prefix="cerm-compile-") as tmp:
         target = Path(tmp)

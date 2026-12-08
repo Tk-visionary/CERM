@@ -1,8 +1,7 @@
 # Structured architecture and algorithms
 
 The primary engine separates input adaptation, function representation,
-loss definitions and coefficient optimization. Legacy finite-state and
-fused estimators are no longer the default.
+loss definitions and coefficient optimization. The structured engine is the sole training implementation.
 
 ## Input representation
 
