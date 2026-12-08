@@ -141,11 +141,17 @@ finite-state resource, parameter-layer and export helpers do not apply.
 | Parameter | Meaning |
 | --- | --- |
 | `random_state` | Nonnegative deterministic seed. |
+| `loss` | Squared, Huber, quantile, multi-quantile, Poisson, Gamma or Tweedie. |
+| `huber_delta` | Positive Huber transition in target units. |
+| `quantile` | Single quantile level between zero and one. |
+| `quantiles` | Distinct multi-quantile levels; default 0.1, 0.5, 0.9. |
+| `non_crossing` | Cumulative maximum correction or no correction for multi-quantile prediction. |
+| `tweedie_power` | Power in [1, 2]. |
 <!-- CERM-PARAMETERS:CERMStructuredRegressor:END -->
 
 <!-- CERM-PARAMETERS:CERMAdaptiveClassifier:START -->
 | Parameter | Meaning |
 | --- | --- |
-| `strategy` | Histogram (default), fixed or logistic correction strategy. |
+| `strategy` | Histogram (default), fixed or logistic binary strategy; vector heads use the shared reference path. |
 | `random_state` | Nonnegative deterministic seed. |
 <!-- CERM-PARAMETERS:CERMAdaptiveClassifier:END -->

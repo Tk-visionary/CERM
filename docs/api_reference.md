@@ -47,8 +47,8 @@ Common methods include `fit`, `predict`, `predict_proba`, `decision_function`,
 
 ### `CERMStructuredRegressor` and `CERMAdaptiveClassifier`
 
-Alpha opt-in structured engines for finite dense numeric regression and
-binary classification. See [structured adaptive models](structured_adaptive.md).
+Alpha opt-in structured engines for finite dense numeric regression,
+binary, multiclass and multilabel classification. See [structured adaptive models](structured_adaptive.md).
 They preserve the established estimators and do not expose portable export,
 sample weighting, or typed input adaptation.
 

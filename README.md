@@ -142,6 +142,8 @@ from cerm import CERMStructuredRegressor, CERMAdaptiveClassifier
 
 structured_regressor = CERMStructuredRegressor(random_state=42)
 adaptive_classifier = CERMAdaptiveClassifier(strategy="histogram", random_state=42)
+robust_regressor = CERMStructuredRegressor(loss="huber", random_state=42)
+# The adaptive classifier also accepts multiclass labels and multilabel indicators.
 ```
 
 See [structured adaptive regression and classification](docs/structured_adaptive.md)

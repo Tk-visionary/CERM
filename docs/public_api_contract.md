@@ -141,9 +141,14 @@ Constructor: `CERMAdaptiveRegressor(*, local_refinement=False, max_regions=256, 
 
 ## `CERMStructuredRegressor`
 
-Alpha Stage182 structured regression with adaptive residual correction.
+Alpha structured regression with Stage182 squared-error and reference generalized/multi-output heads.
 
-Constructor: `CERMStructuredRegressor(*, random_state=0)`
+Constructor:
+
+```text
+CERMStructuredRegressor(*, random_state=0, loss='squared', huber_delta=1.0, quantile=0.5,
+    quantiles=None, non_crossing='cumulative_max', tweedie_power=1.5)
+```
 
 | Member | Kind | Contract |
 |---|---|---|
@@ -156,7 +161,7 @@ Constructor: `CERMStructuredRegressor(*, random_state=0)`
 
 ## `CERMAdaptiveClassifier`
 
-Alpha structured binary classification with fixed, histogram or logistic strategies.
+Alpha structured binary, multiclass and multilabel classification.
 
 Constructor: `CERMAdaptiveClassifier(*, strategy='histogram', random_state=0)`
 

@@ -24,7 +24,7 @@ def test_binary_labels_clone_and_persistence(strategy):
     labels = np.where(y > .3, "high", "low")
     m = CERMAdaptiveClassifier(strategy=strategy, random_state=19711)
     assert clone(m).get_params() == m.get_params()
-    assert not get_tags(m).classifier_tags.multi_class
+    assert get_tags(m).classifier_tags.multi_class
     with pytest.raises(NotFittedError):
         m.predict(X)
     m.fit(X, labels)
@@ -70,7 +70,7 @@ def test_numeric_schema_and_degenerate_targets():
         m.predict(pd.DataFrame(X, columns=["b"]))
     m = CERMAdaptiveClassifier().fit(f, y > .3)
     assert m.predict_proba(f).shape == (len(X), 2)
-    for labels in (np.zeros(len(X)), np.arange(len(X)) % 3, y):
+    for labels in (np.zeros(len(X)), np.c_[np.arange(len(X)) % 3, np.zeros(len(X))], y):
         with pytest.raises(ValueError):
             CERMAdaptiveClassifier().fit(X, labels)
     with pytest.raises(ValueError):
