@@ -271,3 +271,31 @@ public signature or portable format. Both modes take precedence
 over earlier switches on eligible unweighted multi-output squared
 regression and are off by default. Finite precision, near ties and
 approximate candidate curvature may change selected structures.
+
+
+## Experimental exact moment ledger (Stage215)
+
+```bash
+CERM_FUSED_CPP=1 CERM_MULTIOUTPUT_215=moment python train.py
+```
+
+The moment arm retains the Stage214 direct moment screen and native
+accepted-dictionary renderer. The compiled arm retains the Stage214
+shared uniform screen and renderer. Both carry the exact accepted
+pilot Gram and response cross-product through the full-data fit,
+accumulating only the disjoint complement of the pilot. The moment
+arm also reuses exact discovery response moments and active Gram
+diagonals. Large location-to-scale target ratios retain direct
+response products to limit cancellation. The approximate sketch
+covariance is never added to the final normal equations.
+
+The ledger is transient, not part of the fitted or portable model.
+For sampled fits, diagnostics report exact_moment_ledger, reused_fit_rows,
+and refit_rows (the number of rows in the extra complement pass).
+Full-row search has no extra streamed refit and reports zero for
+both counters; it retains the original exact inner/validation moment
+fit. Both experimental switches are off by default and take precedence
+over the earlier eligible unweighted multi-output squared modes.
+No public signature, dependency, native ABI, or portable version
+change. Floating-point summation, near ties and validation boundaries
+can differ; equality of all selected dictionaries is not guaranteed.

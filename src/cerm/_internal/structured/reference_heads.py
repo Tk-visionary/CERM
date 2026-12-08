@@ -34,6 +34,9 @@ class ReferenceHeads:
         mo214=os.environ.get("CERM_MULTIOUTPUT_214","off")
         if mo214 in ("moment","compiled"):
             mo213=mo214
+        mo215=os.environ.get("CERM_MULTIOUTPUT_215","off")
+        if mo215 in ("moment","compiled"):
+            mo213=mo215
         if mo213 in ("shared","informative","moment","compiled"):
             mo_mode="log"
         mo=isinstance(self.loss,MultiSquaredLoss) and mo_mode in ("profile","adaptive","fast","log") and sample_weight is None
@@ -41,7 +44,8 @@ class ReferenceHeads:
             from .multioutput_basis import fit_multioutput_profile, fit_logarithmic_multioutput
             solve=fit_logarithmic_multioutput if mo_mode.startswith("log") else fit_multioutput_profile
             if mo213 in ("shared","informative","moment","compiled"):
-                selected,basis_diag=solve(X,y,self.seed,mo_mode,discovery=mo213)
+                selected,basis_diag=solve(X,y,self.seed,mo_mode,discovery=mo213,
+                                          ledger=mo215 in ("moment","compiled"))
             else:
                 selected,basis_diag=solve(X,y,self.seed,mo_mode)
             if selected is not None:

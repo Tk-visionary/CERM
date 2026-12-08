@@ -181,15 +181,17 @@ class ShapeMoments:
         return S,diag,h,q-len(missing)
 
 
-def moment_order(A,C,recs,r,beta,pen,limit,eval_rec,shape):
+def moment_order(A,C,recs,r,beta,pen,limit,eval_rec,shape,*,return_response=False,active_norm=None,active_response=None):
     """PSD sketched Schur surrogate with exact all-pool linear terms."""
     n=len(A);q=len(recs)
-    if not q:return [],dict(method="moment",sketch_rows=0,candidates=0)
+    if not q:
+        result=([],dict(method="moment",sketch_rows=0,candidates=0))
+        return (*result,np.empty((0,r.shape[1]))) if return_response else result
     b=shape.b
     scale=min(768,n)/n
     SA=dense_sketch(A,shape.ids,shape.sign,b)
     SZ,diag,h,reused=shape.moments(C,recs,eval_rec)
-    anorm=np.einsum("ij,ij->j",A,A)
+    anorm=np.einsum("ij,ij->j",A,A) if active_norm is None else active_norm
     def match(S,norm):
         ss=np.einsum("ij,ij->j",S,S)
         S*=np.sqrt(np.divide(np.maximum(norm,0.),ss,out=np.ones_like(norm),where=ss>1e-30))
@@ -197,7 +199,7 @@ def moment_order(A,C,recs,r,beta,pen,limit,eval_rec,shape):
     collisions=match(SA,anorm)+match(SZ,diag)
     SA*=np.sqrt(scale);SZ*=np.sqrt(scale)
     G=SA.T@SA;cross=SA.T@SZ
-    grad=scale*(A.T@r)-pen[:,None]*beta
+    grad=scale*(A.T@r if active_response is None else active_response)-pen[:,None]*beta
     if q<=256:
         selected=greedy_moments(G,cross,SZ.T@SZ,scale*h,grad,pen,limit)
     else:
@@ -220,8 +222,11 @@ def moment_order(A,C,recs,r,beta,pen,limit,eval_rec,shape):
             rr-=c[:,None]*(rr[j]/root)[None,:]
             den=np.maximum(den-c*c,.5)
             available[j]=False;selected.append(j)
-    return selected,dict(method="moment",sketch_rows=b,discovery_pool=n,candidates=q,
-                         selected=len(selected),mass=float(scale*n),reused_shapes=reused,zero_sketch_columns=collisions)
+    result=(selected,dict(method="moment",sketch_rows=b,discovery_pool=n,candidates=q,
+                          selected=len(selected),mass=float(scale*n),reused_shapes=reused,zero_sketch_columns=collisions))
+    # This is the unsketched, unscaled (apart from target normalization)
+    # response cross-product, not the conditional/sketched gradient.
+    return (*result,h[selected]) if return_response else result
 
 def greedy_moments(G,cross,Q,h,grad,pen,limit):
     """Exact Schur selection given arbitrary compatible moment blocks."""

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add experimental exact accepted-dictionary moment ledgers, reusing
+  pilot normal equations in a complement-only full-data refit and
+  recycling unsketched residual response moments. Defaults and
+  portable v1 are unchanged.
+
 - Add experimental direct multi-output candidate moments with
   fused sparse-support shape/sketch statistics and a shared native
   mixed-dictionary renderer. A separate compiled arm preserves the

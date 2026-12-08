@@ -20,14 +20,26 @@ class ProfileBasis(SharedBasis):
     Tied scores can reorder under different summation orders.
     """
 
-    def compile(self,X,Y,*,reuse_moments=False):
+    def compile(self,X,Y,*,reuse_moments=False,reuse_response=False):
         g=self.grammar=Recipes(X);C=g.coords(X);d=X.shape[1]
         base=[("one",)]+[(t,j) for t in ("raw","rank") for j in range(d)]+[("hinge",j,.5) for j in range(d)]
         A=matrix(C,base,g.eval)
-        sd=Y.std(axis=0);T=(Y-Y.mean(0))/np.where(sd>1e-12,sd,1.)
+        sd=Y.std(axis=0);mu=Y.mean(0);scale=np.where(sd>1e-12,sd,1.)
+        T=(Y-mu)/scale
         G0=A.T@A
         L=chol(G0+np.diag(penalty(A.shape[1])))
-        r=T-A@inv(L,A.T@T)
+        if reuse_response:
+            H0=A.T@Y
+            # Intercept is the first base column. The standardized
+            # target cross-moment is an affine transform of raw H0.
+            HT=(H0-G0[:,0,None]*mu)/scale
+            # Subtracting a large location can amplify roundoff. Keep
+            # the centered direct product when the target is ill-scaled.
+            unsafe=abs(mu)>1e4*scale
+            if np.any(unsafe):HT[:,unsafe]=A.T@T[:,unsafe]
+        else:
+            HT=A.T@T
+        r=T-A@inv(L,HT)
         ix=np.sort(np.random.default_rng(self.random_state).choice(len(X),min(1024,len(X)),replace=False))
         V=tuple(z[ix] for z in C);rv=r[ix]
         pool=[("hinge",j,k) for j in range(d) for k in (.125,.25,.375,.625,.75,.875)]
@@ -44,7 +56,7 @@ class ProfileBasis(SharedBasis):
         if reuse_moments:
             cross=A.T@Z
             G=np.block([[G0,cross],[cross.T,Z.T@Z]])
-            H=np.vstack([A.T@Y,Z.T@Y])
+            H=np.vstack([H0 if reuse_response else A.T@Y,Z.T@Y])
             return np.column_stack([A,Z]),C,G,H
         return np.column_stack([A,Z]),C
 
@@ -150,15 +162,22 @@ def univariate_candidates(C,r,*,sparse=False,mass=None,shape=None):
 class ProfileMoments:
     """Share inner block moments across nested fits and the final refit."""
 
-    def __init__(self,A,B,Y,Z,W,L,beta,eta=.5):
+    def __init__(self,A,B,Y,Z,W,L,beta,eta=.5,*,residual_rhs=None):
         self.cross=A.T@Z
         self.gram=Z.T@Z
-        self.rhs=Z.T@Y
+        # The selected-column residual moments were already accumulated
+        # before sketch curvature selection. Recover original-scale RHS
+        # by Z^T Y = Z^T (Y-A beta) + (A^T Z)^T beta.
+        if residual_rhs is None:
+            self.rhs=Z.T@Y
+            residual_rhs=self.rhs-self.cross.T@beta
+        else:
+            self.rhs=residual_rhs+self.cross.T@beta
         V=solve_triangular(L,self.cross,lower=True,check_finite=False)
         self.V=V
         self.P=solve_triangular(L.T,V,lower=False,check_finite=False)
         self.S=chol(self.gram-V.T@V+eta*np.eye(Z.shape[1]))
-        self.residual_rhs=self.rhs-self.cross.T@beta
+        self.residual_rhs=residual_rhs
         self.D=W-B@self.P
         self.beta=beta
         self.f=B@beta
@@ -232,7 +251,7 @@ def shared_pair_screen(C,r,seed):
     return sorted(result,reverse=True)
 
 
-def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None):
+def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None,ledger=False):
     n,d=X.shape;k=Y.shape[1]
     if n<256 or n>100000 or d>64 or k>64 or n*(3*d+97)>20000000:
         return None,dict(multioutput_structure="not_applicable")
@@ -240,17 +259,24 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
     sparse=mode in ("fast","log")
     order=np.random.default_rng(seed+2092).permutation(n)
     cut=int(.8*n);a,b=order[:cut],order[cut:]
+    Ya,Yb=Y[a],Y[b]
     basis=ProfileBasis(seed)
     if sparse:
-        A,C,G,H=basis.compile(X[a],Y[a],reuse_moments=True)
+        A,C,G,H=basis.compile(X[a],Ya,reuse_moments=True,reuse_response=ledger)
         L=chol(G+np.diag(penalty(len(G))));beta=inv(L,H)
     else:
-        A,C=basis.compile(X[a],Y[a]);G,H,L,beta=moments(A,Y[a])
+        A,C=basis.compile(X[a],Ya);G,H,L,beta=moments(A,Ya)
     g=basis.grammar;D=g.coords(X[b]);B=matrix(D,g.active,g.eval);p=A.shape[1]
-    base=.5*np.sum((Y[b]-B@beta)**2,axis=1)
-    sd=Y[a].std(axis=0);scale=np.where(sd>1e-12,sd,1.)
+    base=.5*np.sum((Yb-B@beta)**2,axis=1)
+    sd=Ya.std(axis=0);scale=np.where(sd>1e-12,sd,1.)
+    # Large location/scale ratios can make reconstructed cross-moments
+    # cancellation-sensitive. Keep the original direct response products
+    # in that case, while still carrying the exact dictionary ledger.
+    reuse_response=ledger and bool(np.all(abs(Ya.mean(0))<=1e4*scale))
     history_pilot=[]
     moment=discovery=="moment"
+    if ledger:
+        from .moment_ledger import MomentLedger
     if moment:
         from .moment_discovery import moment_order, ShapeMoments
     design=matrix
@@ -259,7 +285,7 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
         design=compiled_matrix
     if discovery is not None:
         from .informative_pilot import discovery_sample
-        rr=(Y[a]-A@beta)/scale
+        rr=(Ya-A@beta)/scale
         pairs=shared_pair_screen(C,rr,seed+2091)
         if moment:
             V=C;P=A;r=rr;w=None
@@ -270,7 +296,7 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
     else:
         ix=np.sort(np.random.default_rng(seed+2091).choice(len(a),min(768,len(a)),replace=False))
         V=tuple(z[ix] for z in C);P=A[ix]
-        r=(Y[a][ix]-P@beta)/scale;w=None
+        r=(Ya[ix]-P@beta)/scale;w=None
     if not moment:
         grad=P.T@(r if w is None else w[:,None]*r)-penalty(p)[:,None]*(beta/scale)
     active=set(g.active)
@@ -287,8 +313,15 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
     def evaluate(pool,limit,counts,name):
         if not pool:return
         nonlocal chosen
+        residual_rhs=None
         if moment:
-            ids,info=moment_order(A,C,pool,rr,beta/scale,penalty(p),limit,g.eval,shape)
+            reuse=dict(active_norm=np.diag(G),active_response=(H-G@beta)/scale) if reuse_response else {}
+            result=moment_order(A,C,pool,rr,beta/scale,penalty(p),limit,g.eval,shape,return_response=reuse_response,**reuse)
+            ids,info=result[:2]
+            if ledger:
+                info["reused_response_columns"]=len(ids) if reuse_response else 0
+            if reuse_response:
+                residual_rhs=result[2]*scale
             history_pilot.append(info)
         else:
             Z=matrix(V,pool,g.eval)
@@ -297,10 +330,10 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
         if not recs:return
         AA=design(C,recs,g.eval);BB=design(D,recs,g.eval)
         counts=sorted(set(min(q,len(recs)) for q in counts))
-        stats=ProfileMoments(A,B,Y[a],AA,BB,L,beta)
+        stats=ProfileMoments(A,B,Ya,AA,BB,L,beta,residual_rhs=residual_rhs)
         for q in counts:
             f=stats.predict(q)
-            now=.5*np.sum((Y[b]-f)**2,axis=1);yes,mu,guard=accept(base,now)
+            now=.5*np.sum((Yb-f)**2,axis=1);yes,mu,guard=accept(base,now)
             history.append(dict(kind=name,added=q,gain=mu,guard=guard,accepted=bool(yes)))
             if yes and (chosen is None or now.mean()<chosen[0]):
                 chosen=(float(now.mean()),recs[:q],BB,name,stats,q,AA)
@@ -312,8 +345,12 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
         J=np.column_stack([A,AA[:,:q]])
         K=np.column_stack([B,BB[:,:q]])
         c=stats.coefficients(q)
+        # The exact accepted block already has these cross and response
+        # moments. Keep them for the next screen and final ledger.
+        G0=np.block([[G,stats.cross[:,:q]],[stats.cross[:,:q].T,stats.gram[:q,:q]]])
+        H0=np.vstack([H,stats.rhs[:q]])
         if discovery is not None:
-            residual0=(Y[a]-J@c)/scale
+            residual0=(Ya-J@c)/scale
             ppairs=shared_pair_screen(C,residual0,seed+2093)
             if moment:
                 V=C;F=J;residual=residual0;w=None
@@ -327,15 +364,22 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
             extra+=tensor_candidates(C,residual0,ppairs[:4],(9,),rank=2,sparse=True,mass=mass,shape=shape)
         else:
             F=J[ix]
-            residual=(Y[a][ix]-F@c)/scale
+            residual=(Ya[ix]-F@c)/scale
             extra=univariate_candidates(V,residual,sparse=sparse)
             ppairs=pair_scores(V,residual,native=sparse)
             extra+=tensor_candidates(V,residual,ppairs[:4],(9,),rank=2,sparse=sparse)
         if not moment:
             gradient=F.T@(residual if w is None else w[:,None]*residual)-penalty(F.shape[1])[:,None]*(c/scale)
         if extra:
+            residual_rhs=None
             if moment:
-                ids,info=moment_order(J,C,extra,residual0,c/scale,penalty(J.shape[1]),32,g.eval,shape)
+                reuse=dict(active_norm=np.diag(G0),active_response=(H0-G0@c)/scale) if reuse_response else {}
+                result=moment_order(J,C,extra,residual0,c/scale,penalty(J.shape[1]),32,g.eval,shape,return_response=reuse_response,**reuse)
+                ids,info=result[:2]
+                if ledger:
+                    info["reused_response_columns"]=len(ids) if reuse_response else 0
+                if reuse_response:
+                    residual_rhs=result[2]*scale
                 history_pilot.append(info)
             else:
                 Z=matrix(V,extra,g.eval)
@@ -345,15 +389,13 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
                 U=design(C,selected,g.eval);W=design(D,selected,g.eval)
                 # Reuse the original inner blocks and append only cross/new
                 # moments. No factorization for each candidate resolution.
-                G0=np.block([[G,stats.cross[:,:q]],[stats.cross[:,:q].T,stats.gram[:q,:q]]])
-                H0=np.vstack([H,stats.rhs[:q]])
                 L0=stats.factor(L,q) if sparse else chol(G0+np.diag(penalty(len(G0))))
-                ref=.5*np.sum((Y[b]-K@c)**2,axis=1)
-                update=ProfileMoments(J,K,Y[a],U,W,L0,c)
+                ref=.5*np.sum((Yb-K@c)**2,axis=1)
+                update=ProfileMoments(J,K,Ya,U,W,L0,c,residual_rhs=residual_rhs)
                 best=None
                 for size in sorted(set(min(v,len(selected)) for v in (4,8,16,32))):
                     pred=update.predict(size)
-                    now=.5*np.sum((Y[b]-pred)**2,axis=1)
+                    now=.5*np.sum((Yb-pred)**2,axis=1)
                     yes,mu,guard=accept(ref,now)
                     history.append(dict(kind="residual_resolution",added=q+size,gain=mu,guard=guard,accepted=bool(yes)))
                     if yes and (best is None or now.mean()<best[0]):
@@ -366,8 +408,12 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
                                   inner_rows=len(a),validation_rows=len(b),
                                   selected_structure="residual_resolution",extra_shapes=q+size)
                         if discovery is not None:diag["discovery213"]=history_pilot
-                        return (basis,None,diag),diag
-                    G,H=update.full_moments(G0,H0,K,W,Y[b],size)
+                        M=None
+                        if ledger:
+                            GG,HH=update.full_moments(G0,H0,K,W,Yb,size)
+                            M=MomentLedger(GG,HH,n)
+                        return (basis,M,diag),diag
+                    G,H=update.full_moments(G0,H0,K,W,Yb,size)
                     beta=inv(chol(G+np.diag(penalty(len(G)))),H)
                     beta=np.ascontiguousarray(beta)
                     gm=float(np.max(abs(G@beta-H+penalty(len(beta))[:,None]*beta)))
@@ -388,7 +434,7 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
             return None,diagnostics
         # Stage209 fallback is the full-training reference dictionary.
         if sparse:
-            A,C,G,H=basis.compile(X,Y,reuse_moments=True)
+            A,C,G,H=basis.compile(X,Y,reuse_moments=True,reuse_response=ledger)
             L=chol(G+np.diag(penalty(len(G))));beta=inv(L,H)
         else:
             A=basis.fit_transform(X,Y);G,H,L,beta=moments(A,Y)
@@ -398,9 +444,13 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
         g.active+=extra;basis.width_=len(g.active)
         if selection_only:
             diagnostics.update(multioutput_structure="accepted",selected_structure=name,extra_shapes=len(extra))
-            return (basis,None,diagnostics),diagnostics
+            M=None
+            if ledger:
+                GG,HH=stats.full_moments(G,H,B,BB,Yb,q)
+                M=MomentLedger(GG,HH,n)
+            return (basis,M,diagnostics),diagnostics
         # Reuse exact inner base/cross/new Gram and response moments.
-        GG,HH=stats.full_moments(G,H,B,BB,Y[b],q)
+        GG,HH=stats.full_moments(G,H,B,BB,Yb,q)
         L=chol(GG+np.diag(penalty(len(GG))))
         beta=inv(L,HH)
         G,H=GG,HH
@@ -414,7 +464,7 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
     return (basis,beta,diagnostics),diagnostics
 
 
-def fit_logarithmic_multioutput(X,Y,seed,mode,*,discovery=None):
+def fit_logarithmic_multioutput(X,Y,seed,mode,*,discovery=None,ledger=False):
     from .logarithmic_search import pilot_rows, uniform_pilot, final_moments
     n,d=X.shape;k=Y.shape[1]
     if n<256 or d>64 or k>64:
@@ -422,30 +472,43 @@ def fit_logarithmic_multioutput(X,Y,seed,mode,*,discovery=None):
     t=time.process_time()
     m=pilot_rows(n)
     if m==n:
-        selected,diag=fit_multioutput_profile(X,Y,seed,"fast",discovery=discovery)
+        selected,diag=fit_multioutput_profile(X,Y,seed,"fast",discovery=discovery,ledger=ledger)
         diag.update(search_rows=n,search_fraction=1.,logarithmic_pilot=False)
+        if ledger and selected is not None:
+            diag.update(reused_fit_rows=0,refit_rows=0,exact_moment_ledger=False)
         return selected,diag
     ix=uniform_pilot(n,m,seed+2121)
     Xp,Yp=X[ix],Y[ix]
     if m>100000 or m*(3*d+97)>20000000:
         return None,dict(multioutput_structure="not_applicable")
-    selected,diag=fit_multioutput_profile(Xp,Yp,seed,mode,selection_only=True,discovery=discovery)
+    selected,diag=fit_multioutput_profile(Xp,Yp,seed,mode,selection_only=True,discovery=discovery,ledger=ledger)
+    M=None
     if selected is None:
         # Even a rejection keeps structure work within the same sampled
         # budget. Compile the reference dictionary on the entire pilot,
         # then solve its original ridge objective on ALL training rows.
         # Unlike the exact path this can change the fallback dictionary.
         basis=ProfileBasis(seed)
-        basis.fit_transform(Xp,Yp)
+        if ledger:
+            from .moment_ledger import MomentLedger
+            _,_,G,H=basis.compile(Xp,Yp,reuse_moments=True,reuse_response=True)
+            M=MomentLedger(G,H,m)
+        else:
+            basis.fit_transform(Xp,Yp)
         diag["sampled_reference_fallback"]=True
     else:
-        basis,_,_=selected
+        basis,M,_=selected
     search_cpu=time.process_time()-t
     renderer=None
     if discovery in ("moment","compiled"):
         from .moment_discovery import CompiledDictionary
         renderer=CompiledDictionary(basis.grammar.active,d,basis.grammar.eval)
-    beta,gm,scale=final_moments(basis,X,Y,renderer=renderer)
+    beta,gm,scale=final_moments(basis,X,Y,renderer=renderer,ledger=M,
+                               pilot_indices=ix if M is not None else None)
+    if ledger:
+        diag.update(reused_fit_rows=m if M is not None else 0,
+                    refit_rows=n-m if M is not None else n,
+                    exact_moment_ledger=M is not None)
     if not np.isfinite(beta).all() or not np.isfinite(gm) or gm>1e-7+1e-9*scale:
         return None,dict(multioutput_structure="numerical_fallback")
     diag.update(search_rows=m,search_fraction=m/n,logarithmic_pilot=True,selection_cpu=search_cpu,

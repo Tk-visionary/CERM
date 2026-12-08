@@ -14,6 +14,11 @@ from cerm._internal.structured.moment_discovery import (
 from cerm._internal.structured.logarithmic_search import pilot_rows
 
 
+@pytest.fixture(autouse=True)
+def isolate_stage214(monkeypatch):
+    monkeypatch.setenv("CERM_MULTIOUTPUT_215","off")
+
+
 def dense_hash(ids,sign,b):
     S=np.zeros((b,len(ids)))
     S[ids,np.arange(len(ids))]=sign

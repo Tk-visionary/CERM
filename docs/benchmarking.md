@@ -715,3 +715,65 @@ vs informative .6224/.7070/.7568/.6991, RMSE ratios
 .9979/1.0090/.9864/.9928 (rounded). Existing portable reader
 and current reader parity verified in all measured conditions.
 Both modes experimental and off by default.
+
+
+## Stage215 exact moment reuse
+
+Compare frozen Stage214 compiled and moment to their corresponding
+Stage215 ledger arms with the same train/test partitions, outer
+pilot, discovery policy and native kernels. Single thread, warm
+kernels, alternating paired process-CPU medians. New synthetic
+confirmation (seeds 21551/21552/21553, global/local/heteroskedastic
+nonlinear, 2/8 outputs, 32768 train and 4096 test, 18 conditions,
+three repetitions). Reused three real splits and three large
+synthetic row counts use five repetitions on the reported stacks.
+Development tested the complement ledger before adding active
+response/normalization reuse; results below include the target
+copy reduction as well, not an isolated estimate of one change.
+
+| Panel | Ledger compiled CPU / Stage214 compiled | Ledger moment CPU / Stage214 moment |
+| --- | ---: | ---: |
+| New synthetic 18, OpenBLAS | .913026 | .905944 |
+| External 3, OpenBLAS | .975762 | .947568 |
+| External 3, system BLAS | .930200 | .933270 |
+| Reused large scaling 3, OpenBLAS | .963419 | .966178 |
+
+Geometric means. All18 new synthetic cases faster in both arms;
+the moment arm faster in every external and large scaling case.
+Compiled slightly slower on Parkinsons on both stacks. RMSE ratios
+equal one to numerical precision for every measured case; largest
+relative RMSE difference across confirmation/external/large panels
+2.16e-13, absolute prediction difference 2.68e-10. No universal
+bitwise parity or tied-score guarantee. Portable inference matches
+the fitted predictions and the earlier portable reader.
+
+| External/OpenBLAS | Stage214 moment CPU s | Stage215 moment CPU s | Moment RMSE | Pilot rows reused |
+| --- | ---: | ---: | ---: | ---: |
+| Air pollution | .171817 | .160064 | 57.478671 | 0 (full-row) |
+| Parkinsons | .110510 | .108965 | 18.531909 | 0 (full-row) |
+| SARCOS | .324969 | .301000 | 1.986857 | 7630 |
+
+For SARCOS, the complement contains 36854 of 44484 rows; the
+system BLAS moment CPU decreases .857765 to .757673 seconds.
+No extra sampled ledger pass on air pollution/Parkinsons, which
+already use exact inner/validation moments in Stage214. Prior
+patient-disjoint and GBDT accuracy limitations are unchanged.
+
+| Reused scaling (d=8,K=7) | Exact pilot rows reused | Complement rows | Stage214 moment CPU s | Stage215 moment CPU s | RMSE (both) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 65536 | 8192 | 57344 | .285478 | .268949 | .345651 |
+| 131072 | 9248 | 121824 | .444324 | .429484 | .354974 |
+| 262144 | 10368 | 251776 | .791707 | .784134 | .350332 |
+
+The savings diminish for fixed dimension as m/n decreases. The
+large scaling panel is one reused synthetic seed, not evidence
+of a new generalization or asymptotic accuracy guarantee. The
+outer pilot remains logarithmic-size; no change to selected
+dictionary caps or final objective. No new GBDT comparison.
+
+Reused 2/8/32/64-output panel, 32768 rows, three repetitions:
+ledger moment CPU ratios .909364/.898570/.912149/.932405
+(geomean .913040), ledger compiled .914431/.912539/.949752/
+1.012478 (geomean .946454). All RMSE values agree with each
+corresponding Stage214 arm within numerical precision. The
+64-output compiled arm is slightly slower.

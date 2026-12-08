@@ -17,6 +17,7 @@ from cerm._internal.structured.multioutput_basis import pair_scores, ProfileBasi
 def isolate_stage212(monkeypatch):
     monkeypatch.setenv("CERM_MULTIOUTPUT_213","off")
     monkeypatch.setenv("CERM_MULTIOUTPUT_214","off")
+    monkeypatch.setenv("CERM_MULTIOUTPUT_215","off")
 
 
 @pytest.mark.parametrize("native",["0","1"])

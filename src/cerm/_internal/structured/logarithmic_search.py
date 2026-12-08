@@ -78,14 +78,26 @@ def uniform_pilot(n,m,seed):
 
 
 
-def final_moments(basis,X,Y,block=4096,*,renderer=None):
-    """One pass over a fixed dictionary; no full n-by-p design allocation."""
+def final_moments(basis,X,Y,block=4096,*,renderer=None,ledger=None,pilot_indices=None):
+    """Exact fit over all rows, adding only missing moments if supplied."""
     g=basis.grammar;p=len(g.active)
-    G=np.zeros((p,p));H=np.zeros((p,Y.shape[1]))
-    for lo in range(0,len(X),block):
-        C=g.coords(X[lo:lo+block])
+    if ledger is None:
+        if pilot_indices is not None:raise ValueError("pilot indices require exact moments")
+        G=np.zeros((p,p));H=np.zeros((p,Y.shape[1]))
+        batches=((X[lo:lo+block],Y[lo:lo+block]) for lo in range(0,len(X),block))
+        counted=0
+    else:
+        from .moment_ledger import complement_blocks
+        if pilot_indices is None or len(pilot_indices)!=ledger.rows:
+            raise ValueError("ledger row count mismatch")
+        G,H=ledger.start(p,Y.shape[1])
+        batches=complement_blocks(X,Y,pilot_indices,block)
+        counted=ledger.rows
+    for xb,yb in batches:
+        C=g.coords(xb)
         A=matrix(C,g.active,g.eval) if renderer is None else renderer(C)
-        G+=A.T@A;H+=A.T@Y[lo:lo+block]
+        G+=A.T@A;H+=A.T@yb;counted+=len(xb)
+    if counted!=len(X):raise ValueError("incomplete exact moment ledger")
     beta=np.ascontiguousarray(inv(chol(G+np.diag(penalty(p))),H))
     gm=float(np.max(abs(G@beta-H+penalty(p)[:,None]*beta)))
     return beta,gm,float(np.max(abs(H)))

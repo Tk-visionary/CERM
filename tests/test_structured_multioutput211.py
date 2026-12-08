@@ -18,6 +18,7 @@ def isolate_stage211(monkeypatch):
     monkeypatch.setenv("CERM_MULTIOUTPUT_212","off")
     monkeypatch.setenv("CERM_MULTIOUTPUT_213","off")
     monkeypatch.setenv("CERM_MULTIOUTPUT_214","off")
+    monkeypatch.setenv("CERM_MULTIOUTPUT_215","off")
 
 
 @pytest.mark.parametrize("outputs",[2,7,32])

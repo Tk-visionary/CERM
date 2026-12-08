@@ -691,3 +691,49 @@ design/coordinate arrays are not included in this workspace bound.
 The full-data coefficient fit still requires a linear scan of all
 training rows. The conditional structure-search polylogarithmic
 bound and input-adapter/shift caveats of Stage212 remain.
+
+
+## Exact accepted-dictionary moment ledger (Stage215)
+
+Freeze the Stage214 dictionary on the same outer pilot and the same
+inner fitting and validation partition. On accepted first or second
+blocks, the exact inner Gram and response blocks are already present
+in ProfileMoments. Append the validation-only moments for the selected
+prefix. Return an ephemeral ledger of the full-pilot Gram G_P and
+response H_P in that dictionary's column order, instead of discarding
+those statistics after selecting the structure. If enrichment is
+rejected, the original reference dictionary is compiled on the
+whole pilot and its exact moments are retained instead.
+
+A fixed dictionary evaluated at any row uses the same fitted
+coordinate mapping. For the sorted unique pilot indices P and the
+disjoint complement Q, G=G_P+G_Q and H=H_P+H_Q. These are unregularized
+moments. Apply the original ridge penalty exactly once, after merging
+the partitions. Validate the pilot row count and sorted distinct
+indices, dictionary/target dimensions, and total processed row count.
+Complement iteration masks only one 4096-row block at a time. No
+population-size mask or population-by-basis design is stored. For
+p accepted columns and K outputs, the additional ledger storage is
+O(p^2+pK); the final accumulation changes from n rows to n-m rows.
+The input adapter still reads all rows; the end-to-end asymptotic
+bound is not sublinear. The structure-search budget is unchanged.
+
+For the direct moment arm, use exact unsketched normalized residual
+moments Z^T R from the candidate screen, restore target scale, and
+recover Z^T Y=Z^T(Y-A beta)+(A^T Z)^T beta. The exact accepted
+Gram supplies active norms and active residual cross-moments
+H-G beta in subsequent screens. For the initial primitive basis,
+the intercept Gram column gives A^T 1, so normalized target moments
+can be recovered from A^T Y and the location/scale. Use direct
+centered products for output columns with absolute mean greater
+than 1e4 times the normalization scale; disable residual response
+reconstruction for the profile if any such output is present.
+These are finite-precision safeguards, not error bounds. Cache the
+inner fitting and validation target arrays instead of gathering them
+for every operation. The sketched Schur Gram is still approximate;
+it is not treated as an exact cross-Gram. Selected-column cross and
+new-new Gram blocks must still be calculated exactly, using the
+original evaluator, and the validation guard remains unchanged.
+All algebraic equalities are in real arithmetic. Numerical certificate
+checks the accumulated normal equations; independent tests recompute
+the dense objective and moments against original target data.
