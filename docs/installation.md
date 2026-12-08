@@ -208,3 +208,37 @@ take precedence over Stage211 for eligible unweighted multi-output
 squared regression (at least 256 rows, up to 64 adapted features
 and 64 outputs). Other cases retain the reference path. No public
 signature, dependency or portable format-version change.
+
+
+## Experimental informative multi-output discovery (Stage213)
+
+```bash
+CERM_FUSED_CPP=1 CERM_MULTIOUTPUT_213=shared python train.py
+```
+
+The shared mode preserves the Stage212 outer logarithmic pilot
+and its uniform fitting/validation split. Estimate residual spline
+shapes from all inner fitting rows, reusing sparse sufficient
+statistics, while conditional candidate selection uses 768 uniform
+rows (or all available rows if smaller). Re-sample the discovery
+rows after the first accepted dictionary.
+
+Set CERM_MULTIOUTPUT_213=informative to additionally select the
+candidate-discovery sample by finite-pool moment-variance criteria.
+Choose a partition from residual-important rank cells and
+energy/leverage strata. Blend proportional and Neyman allocations;
+reduce the candidate sample budget only when its predicted proxy
+variance is no larger than uniform sampling at the original budget.
+Use inverse-inclusion weights with the original discovery mass for
+the conditional Schur screen. This does not weight the final fit.
+If no beneficial partition/budget is found, retain uniform sampling.
+
+Both switches take precedence over Stage211/212 only for the
+eligible unweighted multi-output squared path. They preserve the
+existing outer pilot cap and the exact full-training ridge solve.
+The full-row branch uses its original bounded-size rules. The
+finite-population variance criterion applies only to the compact
+proxy, not to test RMSE; selection overhead may exceed savings
+from a smaller sample. Both modes remain experimental and off by
+default. No public signature, dependency, native ABI, or portable
+format change.

@@ -13,6 +13,11 @@ from cerm._internal.structured.logarithmic_search import (
 from cerm._internal.structured.multioutput_basis import pair_scores, ProfileBasis, ProfileMoments, moments
 
 
+@pytest.fixture(autouse=True)
+def isolate_stage212(monkeypatch):
+    monkeypatch.setenv("CERM_MULTIOUTPUT_213","off")
+
+
 @pytest.mark.parametrize("native",["0","1"])
 @pytest.mark.parametrize("tensor,k",[(False,17),(True,5),(True,9)])
 def test_sparse_moments_and_normalization_match_dense(native,tensor,k,monkeypatch):

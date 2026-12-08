@@ -96,6 +96,7 @@ def test_guarded_enrichment_accepts_structured_signal_and_preserves_portable(mon
     # Isolate the Stage209-specific structure test from Stage211 CI.
     monkeypatch.setenv("CERM_MULTIOUTPUT_211","off")
     monkeypatch.setenv("CERM_MULTIOUTPUT_212","off")
+    monkeypatch.setenv("CERM_MULTIOUTPUT_213","off")
     rng=np.random.default_rng(20944)
     X=rng.uniform(-1,1,(1200,5))
     y=np.c_[np.sin(6*X[:,0])*np.cos(5*X[:,1]),np.sin(4*X[:,0])*X[:,1]]*4

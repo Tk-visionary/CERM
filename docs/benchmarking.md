@@ -576,3 +576,74 @@ retained. Native sparse moments and block reuse improve the exact
 route modestly. Smaller pilot multipliers and earlier switching
 were rejected due to accuracy loss. All final benchmark artifacts
 and earlier trials are retained in the VM evidence directory.
+
+
+## Stage213 informative discovery and shared shape statistics
+
+Frozen Stage212 log mode compared with Stage213 shared (uniform
+conditional discovery) and informative (variance-gated stratified
+discovery). Same outer pilot, uniform inner fit/validation split,
+single thread, warmed native kernels, paired alternating median
+process CPU. Development trials used two seeds 21301/21302 on
+three synthetic signal families (global nonlinear, localized
+smooth interactions, heteroskedastic nonlinear; 2/8 outputs,
+32768 train and 4096 held-out rows), plus the earlier training-only
+real-data development splits. Final policy frozen before synthetic
+confirmation seeds 21351/21352/21353 (18 conditions, two timing
+repeats). Real external panels are reused Stage211/212 test splits,
+three repeats on each dependency stack; not new independent
+real-data evidence. All ratios below are geometric means.
+
+| Panel | Shared RMSE / log | Informative RMSE / log | Shared CPU / log | Informative CPU / log |
+| --- | ---: | ---: | ---: | ---: |
+| Synthetic development 12, OpenBLAS | .878772 | .877973 | 1.004902 | 1.223070 |
+| Real development 3, OpenBLAS | .962099 | .949589 | 1.147963 | 1.413341 |
+| Synthetic confirmation 18, OpenBLAS | .899465 | .894937 | .980540 | 1.145278 |
+| Reused external 3, OpenBLAS | .951121 | .946312 | 1.148288 | 1.460732 |
+| Reused external 3, system BLAS | .951121 | .946312 | 1.057870 | 1.304476 |
+
+Shared improves 17/18 new synthetic cases, informative also 17/18
+(worst relative RMSE 1.019256 for informative). Informative vs
+shared alone: synthetic confirmation RMSE .994966, CPU 1.168008;
+external RMSE .994944, CPU 1.272096/1.233115 (OpenBLAS/system).
+Thus most gains are from full-pool sparse shape moments and the
+changed second-round discovery sample, not stratification alone.
+There is no total-fit speedup claim for informative sampling.
+In 36 synthetic confirmation screens the adaptive method uses
+mean652.44 rows (range640..704), versus uniform768; mean proxy
+variance ratio .949697, max .998458. In six external screens all
+budgets640; mean proxy variance ratio .950294. These ratios are
+computed from known finite-pool proxy variances, not repeated
+sampling of actual prediction errors.
+
+| Reused external / OpenBLAS | Stage212 log RMSE | Shared RMSE | Informative RMSE | Log CPU s | Shared CPU s | Informative CPU s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Air pollution | 56.985858 | 57.457790 | 56.937879 | .1601 | .2055 | .3112 |
+| Parkinsons | 20.110957 | 18.169357 | 18.599878 | .0924 | .1022 | .1256 |
+| SARCOS | 2.191894 | 2.070321 | 2.010066 | .4256 | .4541 | .5024 |
+
+Parkinsons still underperforms the original unenriched reference
+(RMSE16.94) and prior HGB comparison (10.74); patient-disjoint
+generalization problem remains. SARCOS is more accurate than the
+Stage212 and Stage211 adaptive fits but remains worse than prior
+HGB150 (RMSE1.4902). No new GBDT timing or accuracy comparison.
+
+Reused Stage212 large synthetic row-scaling data (d=8, K=7,
+seed21261, three repeats, common test block):
+
+| Train n | Outer search rows | Log RMSE | Shared RMSE | Informative RMSE | Log CPU s | Shared CPU s | Informative CPU s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 65536 | 8192 | .348640 | .344981 | .344117 | .3524 | .4724 | .3930 |
+| 131072 | 9248 | .367602 | .348571 | .356042 | .7548 | .7779 | .7240 |
+| 262144 | 10368 | .335726 | .355721 | .355993 | 1.3922 | 1.3814 | 1.1964 |
+
+Informative screens use640/704 rows in each case. Last-repeat
+structure CPU .14582/.17885/.18976s; total CPU includes all-row
+fit, model widths differ. At the largest size informative RMSE
+is about 6% worse than log; do not interpret speed differences
+as preserving accuracy. This is only one reused scaling seed.
+Earlier trials of raw residual oversampling, separate extra
+reservoirs, recursive moment stratification and 384-row shortlist
+re-ranking did not consistently outperform shared uniform sampling
+at comparable cost. These are retained as external VM research
+evidence, not additional shipped modes.

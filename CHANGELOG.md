@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add experimental full-inner-pool sparse residual shape statistics
+  and optional variance-gated stratified multi-output discovery,
+  retaining the outer logarithmic pilot and exact full-data fit.
+  Adaptive discovery can reduce sketch size but may increase fit
+  time or change accuracy. Default and portable v1 are unchanged.
+
 - Add experimental exact sparse spline statistics and shared
   multi-output Gram/factor reuse, plus a separate logarithmic-size
   structure pilot with full-data streamed quadratic refit. Default

@@ -567,3 +567,63 @@ numerical certificate, and supervised wide-feature preprocessing
 do not have the same sampled structure-search guarantee.
 Grouped or temporal validation is still not supported. There is
 no claimed uniform generalization guarantee from m=O(log^2 n).
+
+
+## Shared residual shapes and finite-pool informative discovery (Stage213)
+
+The Stage212 outer sample and uniform inner train/validation partition
+remain unchanged. Candidate discovery no longer has to estimate
+spline shapes from just the 768-row conditional screening sketch.
+Generate shared tensor/univariate directions using the whole inner
+fitting pool. Their Gram and residual cross moment are rescaled by
+min(768,N)/N to preserve the original discovery-scale regularization.
+Reuse the Stage212 sparse-support kernel and normalization identity.
+For d<=24 and K<=32, rank interaction pairs on all inner fitting
+rows; otherwise form the top-24 pair shortlist on a bounded uniform
+768-row sketch, then re-score only those pairs on the fitting pool.
+Regenerate the sketch after an accepted first span.
+
+The optional informative arm forms a bounded-dimensional moment
+signature from six randomized whitened active-basis directions,
+at most four projected residual directions, their cross-products,
+squared components and up to four residual-correlated rank axes.
+The estimated leverage and residual energy help define strata;
+clipping and standardization affect only this proxy, not the actual
+moments. Candidate partitions include the top four residual pair
+grids (5x5), eight energy/leverage bins, and the strongest marginal
+rank axis crossed with energy/leverage bins. These use only the
+inner fitting pool. For a finite pool of N rows and proxy vectors
+s_i, let N_h be cell size, S_h^2 the trace of its sample covariance
+(with divisor N_h-1, zero for singleton cells), and m_h its allocated
+sample count. Conditional on the pool and partition, the trace of
+the covariance of the stratified mean is
+
+V = sum_h (N_h/N)^2 (1-m_h/N_h) S_h^2/m_h.
+
+Use a .4 proportional / .6 Neyman allocation (Neyman mass
+N_h sqrt(S_h^2)), integer-rounded with 1<=m_h<=N_h and fixed sum.
+Select the smallest tested budget (2/3, 3/4, 5/6, 11/12, or 1
+times the original min(768,N) budget, rounded up) whose best
+partition has V <= the uniform baseline variance; at equal budget
+require an 8% variance reduction. If the reference proxy variance
+is negligible or no candidate qualifies, use uniform sampling.
+After partition and allocation selection, draw uniformly without
+replacement inside each cell. Each selected row has weight
+m0*N_h/(N*m_h) where m0 is the original discovery budget.
+Conditional on the finite scored pool, the weighted sum estimates
+m0/N times the pool sum without bias. The weights enter only the
+candidate Gram, cross-gradient and conditional Schur screen, via
+sqrt-weighted design/residual rows and the corresponding weighted
+base gradient. A nonlinear greedy selection need not itself be
+unbiased. Proxy variance does not bound actual candidate-score
+variance, generalization, or prediction loss.
+
+The inner fit and validation losses are unweighted, and the final
+streamed ridge refit uses all outer training rows. The prior input
+adapter caveat and group/time shift limitation remain. No extra
+outer-pilot rows are used; for fixed d,K,p and candidate caps,
+bounded-dimensional signature and partition computations are
+linear in the pilot size plus sorting, preserving the Stage212
+conditional O(log^2(n) log log(n)) structure-search bound in the
+sampled regime. The end-to-end fit still reads all training data.
+This is not an adaptive population-wide scan.

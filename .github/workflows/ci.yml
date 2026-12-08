@@ -87,6 +87,7 @@ jobs:
           CERM_MULTICLASS_210: "newton"
           CERM_MULTIOUTPUT_211: "adaptive"
           CERM_MULTIOUTPUT_212: "log"
+          CERM_MULTIOUTPUT_213: "informative"
         run: python -m pytest
       - run: python -m pip check
 
