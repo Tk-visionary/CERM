@@ -29,13 +29,18 @@ class ReferenceHeads:
         if mo212 in ("exact","log"):
             mo_mode="fast" if mo212=="exact" else "log"
         mo213=os.environ.get("CERM_MULTIOUTPUT_213","off")
-        if mo213 in ("shared","informative"):
+        if mo213 not in ("shared","informative"):
+            mo213="off"
+        mo214=os.environ.get("CERM_MULTIOUTPUT_214","off")
+        if mo214 in ("moment","compiled"):
+            mo213=mo214
+        if mo213 in ("shared","informative","moment","compiled"):
             mo_mode="log"
         mo=isinstance(self.loss,MultiSquaredLoss) and mo_mode in ("profile","adaptive","fast","log") and sample_weight is None
         if mo:
             from .multioutput_basis import fit_multioutput_profile, fit_logarithmic_multioutput
             solve=fit_logarithmic_multioutput if mo_mode.startswith("log") else fit_multioutput_profile
-            if mo213 in ("shared","informative"):
+            if mo213 in ("shared","informative","moment","compiled"):
                 selected,basis_diag=solve(X,y,self.seed,mo_mode,discovery=mo213)
             else:
                 selected,basis_diag=solve(X,y,self.seed,mo_mode)

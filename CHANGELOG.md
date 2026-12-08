@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add experimental direct multi-output candidate moments with
+  fused sparse-support shape/sketch statistics and a shared native
+  mixed-dictionary renderer. A separate compiled arm preserves the
+  Stage213 shared selection policy. Default estimator and portable
+  v1 are unchanged.
+
 - Add experimental full-inner-pool sparse residual shape statistics
   and optional variance-gated stratified multi-output discovery,
   retaining the outer logarithmic pilot and exact full-data fit.

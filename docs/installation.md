@@ -242,3 +242,32 @@ proxy, not to test RMSE; selection overhead may exceed savings
 from a smaller sample. Both modes remain experimental and off by
 default. No public signature, dependency, native ABI, or portable
 format change.
+
+
+## Experimental direct moment discovery (Stage214)
+
+```bash
+CERM_FUSED_CPP=1 CERM_MULTIOUTPUT_214=moment python train.py
+```
+
+The moment mode retains Stage212's outer pilot and uniform inner
+fit/validation partition. It removes the separate informative or
+uniform row-selection step from the conditional candidate screen:
+use full-inner-pool exact response moments and a signed bucket
+curvature sketch of at most 768 rows. Sparse spline shape generation
+also produces the support sketch, allowing unclipped directions to
+reuse its statistics. Clipped or primitive candidates use a direct
+moment evaluator. The initial primitive dictionary screen and the
+wide pair shortlist can still sample rows; this is not a completely
+sampling-free estimator. The final fit uses all training rows and
+the original ridge objective.
+
+Set CERM_MULTIOUTPUT_214=compiled to retain Stage213 shared uniform
+candidate selection while using the same native mixed-recipe
+renderer for the accepted dictionary. The new renderer is optional
+and falls back to the existing Python/NumPy implementation for
+unsupported recipes or unavailable compiler. No new dependency,
+public signature or portable format. Both modes take precedence
+over earlier switches on eligible unweighted multi-output squared
+regression and are off by default. Finite precision, near ties and
+approximate candidate curvature may change selected structures.

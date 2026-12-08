@@ -78,12 +78,13 @@ def uniform_pilot(n,m,seed):
 
 
 
-def final_moments(basis,X,Y,block=4096):
+def final_moments(basis,X,Y,block=4096,*,renderer=None):
     """One pass over a fixed dictionary; no full n-by-p design allocation."""
     g=basis.grammar;p=len(g.active)
     G=np.zeros((p,p));H=np.zeros((p,Y.shape[1]))
     for lo in range(0,len(X),block):
-        A=matrix(g.coords(X[lo:lo+block]),g.active,g.eval)
+        C=g.coords(X[lo:lo+block])
+        A=matrix(C,g.active,g.eval) if renderer is None else renderer(C)
         G+=A.T@A;H+=A.T@Y[lo:lo+block]
     beta=np.ascontiguousarray(inv(chol(G+np.diag(penalty(p))),H))
     gm=float(np.max(abs(G@beta-H+penalty(p)[:,None]*beta)))

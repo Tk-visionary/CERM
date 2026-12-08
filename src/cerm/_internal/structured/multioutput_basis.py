@@ -86,12 +86,14 @@ def pair_scores(C,r,*,native=False):
     return sorted(out,reverse=True)
 
 
-def tensor_candidates(C,r,pairs,resolutions=(5,),rank=2,*,sparse=False,mass=None):
+def tensor_candidates(C,r,pairs,resolutions=(5,),rank=2,*,sparse=False,mass=None,shape=None):
     out=[]
     for _,i,j in pairs:
         for mode,U in enumerate((C[0],C[3])):
             for k in resolutions:
-                if sparse:
+                if shape is not None:
+                    G,H,S=shape.spline(U[:,i],U[:,j],k)
+                elif sparse:
                     G,H=spline_stats(U[:,i],U[:,j],r,k)
                 else:
                     B=lattice(U[:,i],U[:,j],k);G,H=B.T@B,B.T@r
@@ -106,11 +108,13 @@ def tensor_candidates(C,r,pairs,resolutions=(5,),rank=2,*,sparse=False,mass=None
                     else:
                         f=B@c;mu=float(f.mean());sd=float(f.std())
                     if sd>1e-7:
-                        out.append(("tensor",mode,i,j,k,c.copy(),mu,sd))
+                        rec=("tensor",mode,i,j,k,c.copy(),mu,sd)
+                        out.append(rec)
+                        if shape is not None:shape.retain(rec,G,H,S,len(r) if mass is None else mass)
     return out
 
 
-def univariate_candidates(C,r,*,sparse=False,mass=None):
+def univariate_candidates(C,r,*,sparse=False,mass=None,shape=None):
     """Learn residual spline directions shared across outputs."""
     d=C[0].shape[1];out=[]
     for mode,U in enumerate((C[1],C[2])):
@@ -119,7 +123,9 @@ def univariate_candidates(C,r,*,sparse=False,mass=None):
             if hi-lo<1e-8:continue
             k=17;kn=np.linspace(lo,hi,k);t=(x-lo)/(hi-lo)
             D=np.diff(np.eye(k),n=2,axis=0)
-            if sparse:
+            if shape is not None:
+                G,H,S=shape.spline(t,None,k)
+            elif sparse:
                 G,H=spline_stats(t,None,r,k)
             else:
                 B=hats(t,k);G,H=B.T@B,B.T@r
@@ -134,7 +140,10 @@ def univariate_candidates(C,r,*,sparse=False,mass=None):
                     mu,sd=spline_normalization(G,c,len(r) if mass is None else mass)
                 else:
                     f=B@c;mu=float(f.mean());sd=float(f.std())
-                if sd>1e-7:out.append(("proj",mode,w.copy(),kn.copy(),c.copy(),mu,sd))
+                if sd>1e-7:
+                    rec=("proj",mode,w.copy(),kn.copy(),c.copy(),mu,sd)
+                    out.append(rec)
+                    if shape is not None:shape.retain(rec,G,H,S,len(r) if mass is None else mass)
     return out
 
 
@@ -241,24 +250,36 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
     base=.5*np.sum((Y[b]-B@beta)**2,axis=1)
     sd=Y[a].std(axis=0);scale=np.where(sd>1e-12,sd,1.)
     history_pilot=[]
+    moment=discovery=="moment"
+    if moment:
+        from .moment_discovery import moment_order, ShapeMoments
+    design=matrix
+    if discovery in ("moment","compiled"):
+        from .moment_discovery import compiled_matrix
+        design=compiled_matrix
     if discovery is not None:
         from .informative_pilot import discovery_sample
         rr=(Y[a]-A@beta)/scale
         pairs=shared_pair_screen(C,rr,seed+2091)
-        ix,w,info=discovery_sample(A,C,rr,L,pairs,seed+2091,discovery)
-        history_pilot.append(info)
-        V=tuple(z[ix] for z in C);P=A[ix];r=rr[ix]
+        if moment:
+            V=C;P=A;r=rr;w=None
+        else:
+            ix,w,info=discovery_sample(A,C,rr,L,pairs,seed+2091,"shared" if discovery=="compiled" else discovery)
+            history_pilot.append(info)
+            V=tuple(z[ix] for z in C);P=A[ix];r=rr[ix]
     else:
         ix=np.sort(np.random.default_rng(seed+2091).choice(len(a),min(768,len(a)),replace=False))
         V=tuple(z[ix] for z in C);P=A[ix]
         r=(Y[a][ix]-P@beta)/scale;w=None
-    grad=P.T@(r if w is None else w[:,None]*r)-penalty(p)[:,None]*(beta/scale)
+    if not moment:
+        grad=P.T@(r if w is None else w[:,None]*r)-penalty(p)[:,None]*(beta/scale)
     active=set(g.active)
     primitive=[("hinge",j,x) for j in range(d) for x in (.125,.25,.375,.625,.875)]
     primitive += [("quad",i,j) for i in range(d) for j in range(i,d)]
     primitive=[z for z in primitive if z not in active]
+    shape=ShapeMoments(rr,seed+2091) if moment else None
     if discovery is not None:
-        pool=primitive+tensor_candidates(C,rr,pairs[:8],sparse=True,mass=min(768,len(rr)))
+        pool=primitive+tensor_candidates(C,rr,pairs[:8],sparse=True,mass=min(768,len(rr)),shape=shape)
     else:
         pairs=pair_scores(V,r,native=sparse)
         pool=primitive+tensor_candidates(V,r,pairs[:8],sparse=sparse)
@@ -266,11 +287,15 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
     def evaluate(pool,limit,counts,name):
         if not pool:return
         nonlocal chosen
-        Z=matrix(V,pool,g.eval)
-        ids=schur_order(P,Z,r,penalty(p),grad,min(limit,len(pool)),w)
+        if moment:
+            ids,info=moment_order(A,C,pool,rr,beta/scale,penalty(p),limit,g.eval,shape)
+            history_pilot.append(info)
+        else:
+            Z=matrix(V,pool,g.eval)
+            ids=schur_order(P,Z,r,penalty(p),grad,min(limit,len(pool)),w)
         recs=[pool[j] for j in ids]
         if not recs:return
-        AA=matrix(C,recs,g.eval);BB=matrix(D,recs,g.eval)
+        AA=design(C,recs,g.eval);BB=design(D,recs,g.eval)
         counts=sorted(set(min(q,len(recs)) for q in counts))
         stats=ProfileMoments(A,B,Y[a],AA,BB,L,beta)
         for q in counts:
@@ -290,25 +315,34 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None)
         if discovery is not None:
             residual0=(Y[a]-J@c)/scale
             ppairs=shared_pair_screen(C,residual0,seed+2093)
-            ix,w,info=discovery_sample(J,C,residual0,stats.factor(L,q),ppairs,seed+2093,discovery)
-            history_pilot.append(info)
-            V=tuple(z[ix] for z in C);F=J[ix];residual=residual0[ix]
+            if moment:
+                V=C;F=J;residual=residual0;w=None
+            else:
+                ix,w,info=discovery_sample(J,C,residual0,stats.factor(L,q),ppairs,seed+2093,"shared" if discovery=="compiled" else discovery)
+                history_pilot.append(info)
+                V=tuple(z[ix] for z in C);F=J[ix];residual=residual0[ix]
             mass=min(768,len(residual0))
-            extra=univariate_candidates(C,residual0,sparse=True,mass=mass)
-            extra+=tensor_candidates(C,residual0,ppairs[:4],(9,),rank=2,sparse=True,mass=mass)
+            shape=ShapeMoments(residual0,seed+2093) if moment else None
+            extra=univariate_candidates(C,residual0,sparse=True,mass=mass,shape=shape)
+            extra+=tensor_candidates(C,residual0,ppairs[:4],(9,),rank=2,sparse=True,mass=mass,shape=shape)
         else:
             F=J[ix]
             residual=(Y[a][ix]-F@c)/scale
             extra=univariate_candidates(V,residual,sparse=sparse)
             ppairs=pair_scores(V,residual,native=sparse)
             extra+=tensor_candidates(V,residual,ppairs[:4],(9,),rank=2,sparse=sparse)
-        gradient=F.T@(residual if w is None else w[:,None]*residual)-penalty(F.shape[1])[:,None]*(c/scale)
+        if not moment:
+            gradient=F.T@(residual if w is None else w[:,None]*residual)-penalty(F.shape[1])[:,None]*(c/scale)
         if extra:
-            Z=matrix(V,extra,g.eval)
-            ids=schur_order(F,Z,residual,penalty(F.shape[1]),gradient,min(32,len(extra)),w)
+            if moment:
+                ids,info=moment_order(J,C,extra,residual0,c/scale,penalty(J.shape[1]),32,g.eval,shape)
+                history_pilot.append(info)
+            else:
+                Z=matrix(V,extra,g.eval)
+                ids=schur_order(F,Z,residual,penalty(F.shape[1]),gradient,min(32,len(extra)),w)
             selected=[extra[j] for j in ids]
             if selected:
-                U=matrix(C,selected,g.eval);W=matrix(D,selected,g.eval)
+                U=design(C,selected,g.eval);W=design(D,selected,g.eval)
                 # Reuse the original inner blocks and append only cross/new
                 # moments. No factorization for each candidate resolution.
                 G0=np.block([[G,stats.cross[:,:q]],[stats.cross[:,:q].T,stats.gram[:q,:q]]])
@@ -407,7 +441,11 @@ def fit_logarithmic_multioutput(X,Y,seed,mode,*,discovery=None):
     else:
         basis,_,_=selected
     search_cpu=time.process_time()-t
-    beta,gm,scale=final_moments(basis,X,Y)
+    renderer=None
+    if discovery in ("moment","compiled"):
+        from .moment_discovery import CompiledDictionary
+        renderer=CompiledDictionary(basis.grammar.active,d,basis.grammar.eval)
+    beta,gm,scale=final_moments(basis,X,Y,renderer=renderer)
     if not np.isfinite(beta).all() or not np.isfinite(gm) or gm>1e-7+1e-9*scale:
         return None,dict(multioutput_structure="numerical_fallback")
     diag.update(search_rows=m,search_fraction=m/n,logarithmic_pilot=True,selection_cpu=search_cpu,

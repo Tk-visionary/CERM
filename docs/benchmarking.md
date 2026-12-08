@@ -647,3 +647,71 @@ reservoirs, recursive moment stratification and 384-row shortlist
 re-ranking did not consistently outperform shared uniform sampling
 at comparable cost. These are retained as external VM research
 evidence, not additional shipped modes.
+
+
+## Stage214 direct moments and compiled accepted dictionaries
+
+Frozen Stage213 shared/informative baselines, same outer and inner
+splits, warm native kernels, one thread, three alternating
+repetitions and process CPU medians. Development tried 512/768
+bucket sketches, no diagonal normalization, exact streamed full
+Gram, fused support sketches, and 384-bucket variants on the
+Stage213 development conditions only. Exact streamed Gram was
+slower, and the smallest sketches were not consistently better.
+Retained 768-bucket normalized fused sketch plus mixed-recipe
+renderer (moment), and separate compiled arm (shared uniform
+selection with the same renderer). New synthetic confirmation
+seeds21451/21452/21453, global/local/heteroskedastic nonlinear
+signals, 2/8 outputs, 32768 train and 4096 test, 18 cases, no
+selection tuning on these seeds. External and scaling panels
+reuse earlier Stage211/212/213 data and are not new independent
+real-data evidence.
+
+| Panel | Compiled CPU / shared | Moment CPU / shared | Moment RMSE / shared | Compiled CPU / informative | Moment CPU / informative | Moment RMSE / informative |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| New synthetic 18, OpenBLAS | .726804 | .755216 | 1.002243 | .581959 | .604710 | 1.001560 |
+| External 3, OpenBLAS | .835290 | .889296 | .993015 | .650044 | .692073 | .998061 |
+| External 3, system BLAS | .903134 | .952213 | .993015 | .774550 | .816641 | .998061 |
+| Reused large scaling 3, OpenBLAS | .563515 | .557463 | 1.001628 | .674421 | .667178 | .995151 |
+| Reused output scaling 4, OpenBLAS | .768262 | .810016 | 1.002984 | .658831 | .694638 | .996465 |
+
+Ratios are geometric means. Compiled RMSE is identical to shared
+within numerical precision on all these cases; max absolute
+prediction difference on external/synthetic confirmation <=4.55e-13.
+Both new modes faster in every confirmation and external case than
+the corresponding shared/informative baseline. Most speed gain is
+from the mixed-recipe renderer, not approximate Schur selection
+alone; compared with compiled, moment can be slower. New synthetic
+moment worst relative RMSE1.101758 vs shared (heteroskedastic
+2-output seed21451) and1.020389 vs informative. The average ratio
+does not imply uniform precision preservation. In the 36 new
+synthetic screens, 1249/2953 candidates reused contracted shape
+statistics, no observed zero-sketch columns. External six screens
+277/959 reused. Direct native accumulation handles the remainder.
+
+| External / OpenBLAS | Shared RMSE | Informative RMSE | Moment RMSE | Informative CPU s | Compiled CPU s | Moment CPU s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Air pollution | 57.457790 | 56.937879 | 57.478671 | .2714 | .1428 | .1505 |
+| Parkinsons | 18.169357 | 18.599878 | 18.531909 | .1207 | .0900 | .0970 |
+| SARCOS | 2.070321 | 2.010066 | 1.986857 | .4355 | .3048 | .3239 |
+
+Parkinsons patient-disjoint evaluation still worse than original
+unenriched reference (16.94) and previous HGB (10.74). SARCOS
+still worse than prior HGB150 (1.4902). No new GBDT comparison.
+
+| Reused large synthetic (d=8,K=7) | Outer pilot | Informative CPU s | Compiled CPU s | Moment CPU s | Informative RMSE | Moment RMSE |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 65536 | 8192 | .38940 | .26179 | .24214 | .344117 | .345651 |
+| 131072 | 9248 | .61971 | .44142 | .45440 | .356042 | .354974 |
+| 262144 | 10368 | 1.21974 | .78134 | .79445 | .355993 | .350332 |
+
+Same outer pilots and 768-dimensional conditional sketches.
+Moment structure CPU (last repetition) .09381/.10995/.11930s,
+informative .14944/.17486/.18631s. This is one reused scaling seed,
+not a general asymptotic or accuracy guarantee. At262144 the
+moment RMSE remains worse than Stage212 log .335726. Reused
+output panel (32768 rows,d=12,K=2/8/32/64): moment CPU ratios
+vs informative .6224/.7070/.7568/.6991, RMSE ratios
+.9979/1.0090/.9864/.9928 (rounded). Existing portable reader
+and current reader parity verified in all measured conditions.
+Both modes experimental and off by default.

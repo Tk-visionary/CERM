@@ -17,6 +17,11 @@ from cerm._internal.structured.multioutput_basis import (
 from cerm._internal.structured.logarithmic_search import pilot_rows
 
 
+@pytest.fixture(autouse=True)
+def isolate_stage213(monkeypatch):
+    monkeypatch.setenv("CERM_MULTIOUTPUT_214","off")
+
+
 @pytest.mark.parametrize("m",[5,6,42,150,179])
 def test_allocation_has_positive_bounded_counts(m):
     pop=np.array([1,3,10,45,120])

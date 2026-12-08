@@ -627,3 +627,67 @@ linear in the pilot size plus sorting, preserving the Stage212
 conditional O(log^2(n) log log(n)) structure-search bound in the
 sampled regime. The end-to-end fit still reads all training data.
 This is not an adaptive population-wide scan.
+
+
+## Fused support moments and direct Schur discovery (Stage214)
+
+On the Stage212 logarithmic pilot's inner fitting pool of N rows,
+draw a common signed hash map S with at most 768 buckets. If N<=768,
+use the identity instead. For each lattice or univariate spline
+basis B, the optional C++ kernel visits just the four or two active
+knots of each row and accumulates G=B^T B, H=B^T R and T=S B
+together. Shape learning uses the same regularized moment system
+as Stage213, with the original discovery-scale mass m0=min(768,N).
+For centered and normalized knot coefficients c, contraction gives
+exact norm squared c^T G c, response cross moment c^T H and
+sketch T c (undoing shape-moment mass scaling where necessary).
+Retain these contracted statistics rather than the n-by-candidate
+evaluation matrix. Cache entries are tied to their recipe objects.
+When a normalized knot value is outside [-8,8], clipping may
+destroy linearity; the direct moment kernel evaluates the original
+clipped function rather than reusing unclipped statistics. Primitive
+candidates are also reduced directly in the native kernel. Compiler-free
+fallback uses bounded candidate-column blocks and sparse-support
+row blocks, rather than the entire candidate design.
+
+Use the same S for the active design and candidate bank, optionally
+identity on small pools. Rescale nondegenerate sketch columns to
+their exact full-pool norms, then scale all covariance moments
+by m0/N. The joint approximate curvature is positive semidefinite
+because it is formed from one joint sketch. Positive original ridge
+penalties yield a positive definite regularized system; use exact
+full-pool scaled residual cross moments and active penalty gradient
+as its linear term. Greedy Schur updates operate on a dense
+candidate Gram for q<=256 or on lazy sketch-space cross rows for
+larger banks. Diagonal rescaling is not an unbiased covariance
+estimator; collisions, close score ties and approximation error can
+change the selected dictionary. A nonzero original column whose
+sketch cancels is not divided by zero (counted in diagnostics).
+Identity sketch matches the full-pool conditional surrogate up
+to numerical summation. No uniform bound on prediction error or
+selected basis identity is claimed.
+
+Only selected functions are expanded for the exact inner profile,
+unchanged validation guard and final original-scale ridge solve.
+The separate compiled arm keeps Stage213 shared uniform conditional
+selection, so it isolates the mixed-dictionary evaluation change.
+A private native renderer encodes constant/raw/rank, hinge, quadratic,
+tensor and single-axis uniformly knotted projection recipes. It
+renders selected functions into one matrix, and reuses one encoding
+over 4096-row final fitting blocks. Unsupported recipes fall back
+to the original evaluator. The arithmetic is equivalent up to
+floating-point interpolation and accumulation order. Portable v1
+retains the original recipe representation and inference evaluator.
+
+For fixed adapted dimension, output count, dictionary caps and
+sketch width, the dominant new candidate-statistics scan is linear
+in the inner logarithmic pilot size, and does not add a population
+scan. Outer/primitive and wide pair-shortlist sampling remain.
+For q candidates and p active columns, the additional sketch
+workspace is O(768(p+q)+q K) plus one local lattice block;
+dense Schur workspace O(q^2) is capped at q<=256, otherwise
+O(q(p+limit)) for cross factors and lazy rows. Existing inner
+design/coordinate arrays are not included in this workspace bound.
+The full-data coefficient fit still requires a linear scan of all
+training rows. The conditional structure-search polylogarithmic
+bound and input-adapter/shift caveats of Stage212 remain.
