@@ -1,210 +1,199 @@
 # API reference
 
-This page describes the user-facing Python surface at a practical level. CERM
-follows scikit-learn estimator conventions: constructor arguments describe
-configuration, `fit` learns state, and learned public attributes end in `_`.
-Everything under `cerm._internal` and `cerm._compat` is private.
+The primary classes are CERMRegressor and CERMClassifier.
+CERMStructuredRegressor and CERMAdaptiveClassifier retain the preceding
+structured estimator names and equivalent constructor signatures.
+See the generated [signature inventory](public_api_contract.md).
 
-## Parameter-layer helpers
+## CERMRegressor
 
-These top-level helpers keep predictive HPO, search-family choices, resource
-controls, and convenience aliases separate:
+<!-- CERM-PARAMETERS:CERMRegressor:START -->
+| Parameter | Meaning |
+| --- | --- |
+| `random_state` | Nonnegative deterministic integer seed; default 0. |
+| `loss` | squared (default), huber, quantile, multi_quantile, poisson, gamma, tweedie. |
+| `huber_delta` | Positive transition in original target units; default 1. |
+| `quantile` | Quantile in (0,1); default 0.5. |
+| `quantiles` | Distinct levels in (0,1), sorted; default (0.1,0.5,0.9). |
+| `non_crossing` | cumulative_max (default) or none, for multi-quantile prediction. |
+| `tweedie_power` | Power in [1,2]; default 1.5. |
+<!-- CERM-PARAMETERS:CERMRegressor:END -->
 
-```python
-from cerm import (
-    get_convenience_params,
-    get_resource_params,
-    get_search_params,
-    get_tunable_params,
-)
+fit(X,y,sample_weight=None,offset=None,exposure=None) fits a scalar
+or allowed multi-output target. predict(X,offset=None,exposure=None)
+returns one-dimensional predictions for scalar regression, or a matrix
+for multiple outputs/quantiles. score returns R2 except for multi-quantile,
+which uses negative mean pinball loss; it accepts keyword offset/exposure.
 
-get_tunable_params(model)
-get_search_params(model)
-get_resource_params(model)
-get_convenience_params(model)
+Offset is a known additive predictor on the identity scale for squared,
+Huber and quantile losses, or the log-mean scale for Poisson/Gamma/Tweedie.
+Exposure is Poisson-only, strictly positive, and enters as log(exposure)
+on the predictor scale. Both accept a finite scalar or length-n vector;
+squared multi-output offset also accepts an n-by-K matrix. Supply the
+metadata for each new batch. Defaults are zero offset and unit exposure,
+so predict(X) returns the fitted baseline function (unit-exposure rate
+for Poisson), not the training-row total. These terms are not learned
+features. Training transformations preserve the coefficient objective
+and penalty; nonrepresentable transformed targets or weights are rejected.
+The existing log-link prediction exponent safeguard remains in effect.
+
+For scalar or multi-output squared regression, fit the point model first
+and call calibrate_distribution(X_cal, y_cal, conditional=True,
+calibration_fraction=0.5, sample_weight=None, weight_mode="reference",
+offset=None, exposure=None) on
+independent held-out data. Multi-quantile training heads are not supported
+by residual calibration. Both internal partitions need at least 20 rows;
+the reference part needs at least 20 positive-weight rows. Calibration
+leaves point predictions unchanged.
+
+| Method | Return for scalar / K-output regression |
+| --- | --- |
+| predict_residual_cdf(X, thresholds=None) | Signed residual CDF, (n,G) / (n,K,G). |
+| predict_survival(X, thresholds=None) | One minus residual CDF (not censored survival). |
+| predict_distribution(X, thresholds) | Marginal response CDF, (n,G) / (n,K,G). |
+| predict_quantiles(X, quantiles=(0.1,0.5,0.9)) | Response quantiles, (n,Q) / (n,K,Q), in requested order. |
+| predict_interval(X, coverage=0.9, simultaneous=False, test_weight=None) | Prediction bounds, (n,2) / (n,K,2). |
+
+All distribution prediction methods accept keyword offset/exposure.
+Calibration and prediction use signed residuals on the supplied response
+scale (for Poisson, total counts, not rates). Supply the appropriate
+metadata in both calls. Residual distributions are not automatically
+rescaled when exposure changes; ordinary exchangeability and importance
+calibration assumptions apply to the full observation, including known
+terms. This is not a parametric Poisson predictive distribution.
+
+G is grid size and Q is number of requested quantiles. A multi-output grid
+may be shared (one-dimensional) or specified per output (K,G).
+residual_thresholds_ stores the default residual grid: a scalar-model
+vector or a K-by-101 grid (ties may be repeated). Default scalar unweighted
+grid behavior is unchanged. The multi-output CDFs are marginals, not a
+joint CDF. With simultaneous=False, coverage is calibrated separately for
+each output. With simultaneous=True, one maximum-score calibration gives
+a simultaneous rectangular prediction region for the entire output
+vector. It does not claim conditional coverage or simultaneous coverage
+across several different test rows.
+
+Calibration sample_weight is independent of the training sample_weight.
+The default weight_mode="reference" uses nonnegative finite weights only
+in the reference distribution, including stratum selection and empirical
+CDFs. All conformal rows, even zero-weight ones, retain equal rank weight.
+This supports ordinary marginal coverage under exchangeability when the
+reference fit is independent of conformal/test rows. Arbitrary reference
+weights do not change the population to which this guarantee applies.
+
+Use weight_mode="importance" only when sample_weight gives known
+target/source covariate density ratios (up to a common positive factor).
+Supply positive test_weight density ratios on every predict_interval call
+(a scalar or length-n vector, in the same units as calibration weights).
+The weighted conformal quantile includes the query atom at infinity.
+A requested rank beyond the available finite mass yields unbounded
+endpoints; this is intentional. Estimated density ratios or arbitrary
+importance weights do not automatically have finite-sample coverage.
+
+distribution_diagnostics_ reports partition sizes, chosen conditioning
+axis (-2 global, -1 point prediction, otherwise adapted column index),
+prediction_column for the selected output prediction, group sizes,
+weight mode and available effective sample sizes. Refit invalidates
+calibration. See [architecture](architecture.md) for precise assumptions.
+
+## CERMClassifier
+
+<!-- CERM-PARAMETERS:CERMClassifier:START -->
+| Parameter | Meaning |
+| --- | --- |
+| `strategy` | histogram (default), fixed or logistic; used for unweighted binary training. |
+| `random_state` | Nonnegative deterministic integer seed; default 0. |
+<!-- CERM-PARAMETERS:CERMClassifier:END -->
+
+fit accepts one-dimensional binary or multiclass labels, or a dense
+two-dimensional 0/1 indicator target with multiple label columns.
+predict returns original labels or indicators. predict_proba returns
+class probabilities in classes_ order, or positive probabilities per
+multilabel column (not a row-normalized distribution). decision_function
+returns binary log odds, multiclass raw logits or per-label log odds.
+score returns accuracy (subset accuracy for multilabel).
+
+## Common fitted state
+
+n_features_in_ and, for named DataFrame inputs, feature_names_in_ describe
+the raw input. fit_diagnostics_ reports the selected engine, loss,
+coefficient solver, adapted/active widths and available convergence diagnostics.
+Wide input uses wide_screen diagnostics (selected adapted-column indices,
+projection count, pilot size and gains).
+Nonuniform weights and vector losses use the reference compiler.
+Both estimators support sklearn clone/get_params/set_params, trusted
+pickle/joblib persistence and metadata routing where sklearn exposes it.
+The [task matrix](tasks.md) and [limitations](limitations.md) describe
+supported domains and shapes. Historical methods and constructor parameters
+are not silently translated; see the migration notes below.
+
+
+## Portable inference
+
+Both primary estimators and their structured compatibility names expose
+export(path). It atomically writes one versioned data-only file and returns
+a pathlib.Path. The extension .cerm is a convention; no directory, pickle,
+native shared library, or serialized training object is required.
+
+load_portable(path), exported from cerm, returns an inference-only
+regressor or classifier, not a trainable sklearn estimator. It exposes
+predict, plus predict_proba/decision_function for classification.
+A calibrated regressor retains the residual CDF, survival, quantile and
+interval prediction methods, including the offset, exposure, simultaneous
+and test_weight options. An uncalibrated artifact cannot provide prediction
+intervals or be calibrated after loading. Export again after calibrating
+or refitting the training estimator.
+
+Numeric feature positions and fitted string column names are retained.
+String, boolean, integer and finite real labels and scalar categories
+are supported; nonprimitive object categories (timestamps, custom objects,
+etc.) and unsigned integer arrays above int64 range are not supported by
+format v1. Output label values are preserved; exact original array dtype
+is not part of the format contract. Input width and named-column order
+are checked. Float arrays are stored as little-endian float64; integer
+arrays as int64. The loader checks the version, digest, data types, sizes,
+and fixed inference instruction set. The SHA-256 digest is not a
+signature or authentication mechanism. Trust the source of any model.
+
+For an inference-only deployment, build the small Python runtime archive
+from the same source revision:
+
+```bash
+python scripts/build_portable_runtime.py runtime.zip
 ```
 
-`get_user_params()` remains an estimator method for compatibility with the
-earlier convenience-oriented parameter view.
+Place runtime.zip on PYTHONPATH in an isolated environment with NumPy,
+SciPy, pandas and threadpoolctl installed (requirements.txt in the zip).
+Do not mix it with a different installed CERM version. The archive
+contains no sklearn estimators, training solvers, C compiler or legacy
+engine. Ordinary CERM wheels still declare training dependencies.
+The portable representation is not ONNX, a C/C++ ABI, or the former
+finite-state portable program format. Cross-version migration beyond
+format v1 is not yet established. See [architecture](architecture.md)
+and [limitations](limitations.md).
 
-## Top-level estimators
 
-### `CERMClassifier`
+## Migration from older engines
 
-```python
-from cerm import CERMClassifier
-model = CERMClassifier().fit(X, y)
-```
+Stage205 removes the historical finite-state classifier, fused residual
+regressor, previous perturbation/ridge/generalized/multi-task engines
+and their private implementation modules. Use the primary classes
+for every supported task:
 
-Use for binary or multiclass classification. Binary classification uses one CERM
-program. Multiclass defaults to independent one-vs-rest programs; the shared
-representation is experimental and opt-in.
+| Former usage | Current usage |
+| --- | --- |
+| CERMFusedRegressor / CERMRidgeRegressor / CERMAdaptiveRegressor | CERMRegressor() |
+| CERMGeneralizedRegressor | CERMRegressor(loss=...) |
+| CERMMultiOutputRegressor | CERMRegressor().fit(X, Y) |
+| CERMMultiLabelClassifier | CERMClassifier().fit(X, Y) |
+| CERMSearchCV | sklearn.model_selection.GridSearchCV with current parameters |
 
-Common methods include `fit`, `predict`, `predict_proba`, `decision_function`,
-`get_params`, `set_params`, `save`, `export`, and `compile_native`.
-
-### `CERMRegressor`
-
-```python
-from cerm import CERMRegressor
-
-model = CERMRegressor().fit(X, y, sample_weight=weights)
-prediction = model.predict(X_test)
-```
-
-`CERMRegressor` is the ordinary regression estimator and now uses fused residual
-V2 by default. The procedure contains a finite-state mean baseline and promotes
-a residual-distribution correction only when its fitted gate selects one. The
-fitted `selected_kind_` records `current_mean`, `fused`, or `raw_fused`.
-
-Validated default capacity:
-
-- `n_bins=10`
-- `max_bins=16`
-- `max_features=24`
-- `max_interaction_features=12`
-- `max_pairs=4`
-
-`get_tunable_params(CERMRegressor())` returns exactly those five model controls.
-`get_search_params()` and `get_resource_params()` are currently empty for this
-surface because the V2 candidate family and execution policy remain fixed
-implementation details rather than fake HPO knobs.
-
-Common methods:
-
-- `fit(X, y, sample_weight=None)`
-- `predict(X)`
-- `predict_survival(X)`
-- `get_params(deep=True)` / `set_params(**params)`
-- `get_feature_names_out()`
-- `get_user_params()` / `explain_params()` / `parameter_summary()`
-- `save(path)` / `CERMRegressor.load(path)`
-- `export(path)`
-- `compile_native(path)`
-
-Portable fused exports are loaded with `PortableFusedRegressionProgram` and
-native compilation returns `CompiledFusedRegressionProgram`.
-
-### `CERMFusedRegressor`
-
-`CERMFusedRegressor` remains available as an explicit compatibility name for the
-same fused residual V2 family. Its constructor and fitted statistical semantics
-match the new default regression family. Existing code that adopted
-`CERMFusedRegressor` before the default switch does not need to rename the
-estimator.
-
-### `CERMRidgeRegressor`
-
-```python
-from cerm import CERMRidgeRegressor
-
-legacy = CERMRidgeRegressor().fit(X, y)
-```
-
-`CERMRidgeRegressor` preserves the former `CERMRegressor` finite-state Ridge
-implementation. Its historical constructor vocabulary includes controls such as
-`max_interactions`, `reg_lambda`, presets, row/column subsampling, and
-`include_linear`. Its previous semantic export, `PortableRegressionProgram`,
-`CompiledRegressionProgram`, and native runtime remain available for explicit
-compatibility and controlled Ridge-vs-fused comparisons.
-
-There is deliberately no `regression_strategy` switch. Ridge and fused use
-different capacity semantics, so separate estimator identities avoid parameters
-that silently change meaning by engine.
-
-### `CERMGeneralizedRegressor`
-
-Use for objective-specific continuous outcomes. Supported contracts are
-maintained in [task support](tasks.md); current objectives include quantile,
-Huber, Poisson, Gamma, Tweedie, and multi-quantile modes.
-
-### Multi-output estimators and search
-
-`CERMMultiLabelClassifier` handles multilabel indicator targets and
-`CERMMultiOutputRegressor` handles multi-output continuous targets. Their current
-internal/base-estimator contracts are not silently migrated by the top-level
-single-output regression default change. Use an explicit base estimator when the
-choice matters.
-
-`CERMSearchCV` follows the familiar fit/predict estimator pattern. Ordinary CERM
-estimators expose standard `get_params` / `set_params` and can be cloned by
-scikit-learn.
-
-## Common model inspection
-
-```python
-from cerm import inspect_model, feature_table, interaction_table, model_summary
-
-inspection = inspect_model(model)
-print(inspection.summary)
-```
-
-`model_summary` is task-neutral and works with the default fused regressor. Fused
-regression reports its engine, selected branch, fit time, adapted width, and
-model-size information through fitted diagnostics.
-
-`feature_table`, `interaction_table`, and `structure_table` expose explicit
-finite-state structure when the fitted estimator has one globally meaningful
-selected representation. They remain especially useful for classifiers,
-`CERMRidgeRegressor`, and generalized finite-state representations. A composite
-or fused procedure may return a compact/empty structure view rather than invent
-one unified feature ranking.
-
-## Configuration views
-
-CERM exposes multiple views on purpose:
-
-| API | Use it for |
-|---|---|
-| `estimator.get_params()` | Complete scikit-learn constructor state, cloning, pipelines, and grid search. |
-| `get_tunable_params(estimator)` | Direct numeric/structural parameters recommended for HPO. |
-| `get_search_params(estimator)` | Search-family controls where publicly exposed. |
-| `get_resource_params(estimator)` | Execution/resource controls where publicly exposed. |
-| `get_convenience_params(estimator)` | Compact human-language view. |
-| `estimator.fit_diagnostics_` | Detailed post-fit engine/search/representation record. |
-
-Historical estimator families additionally expose compatibility aliases and
-`resolved_params_`. The default fused regressor intentionally has a smaller
-constructor vocabulary instead of inheriting Ridge-only aliases.
-
-The exhaustive constructor inventory is machine-checked against live signatures
-in [Public parameter inventory](parameter_inventory.md).
-
-## DataFrame schema and sample weights
-
-For fitted DataFrame inputs, CERM stores the fitted schema and validates
-prediction columns. Reordered columns are restored to fitted order; missing or
-unexpected columns fail explicitly. Default fused regression supports numeric,
-categorical, and missing-value regression adapter paths. Non-empty
-`embedding_features` is currently rejected until regression embedding has a real
-transformation contract.
-
-Fused regression propagates sample weights through its mean baseline,
-threshold/residual head, validation gate, small-N cross-fit path, and weighted
-large-N nested representation. See [Default regression](fused_regression.md) for
-the precise integer-frequency vs real-weight semantics.
-
-## Persistence and deployment
-
-CERM separates fitted statistical models from deployment lowering.
-
-- `save` / `load` provide Python persistence.
-- `export` writes versioned, checksummed portable state where supported.
-- `compile_native` builds the supported platform-specific native predictor.
-- historical finite-state programs may additionally expose optimization passes.
-
-Because default regression changed model family, distinguish the program types:
-
-- `CERMRegressor` / `CERMFusedRegressor` -> `PortableFusedRegressionProgram` and `CompiledFusedRegressionProgram`;
-- `CERMRidgeRegressor` -> `PortableRegressionProgram` and `CompiledRegressionProgram`.
-
-See [compatibility](compatibility.md) and [API stability](api_stability.md).
-
-## Alpha-stage regression transition
-
-CERM is still alpha, so the ordinary regression default has intentionally moved
-to fused residual V2 before a stable API freeze. Code requiring the former
-`CERMRegressor` behavior should use `CERMRidgeRegressor`. The next external
-regression benchmark is a quality/cost-tail audit of the new default and a guide
-to where Ridge may still be preferable; it is not a prerequisite for making
-fused V2 accessible through the ordinary regression name.
+CERMStructuredRegressor and CERMAdaptiveClassifier still name the
+structured implementations. Old constructor options and private
+inspection/compilation methods are not translated. The old cerm.legacy
+namespace and historical class imports no longer exist. Use the
+[Stage204 source snapshot](https://github.com/Tk-visionary/CERM/tree/0420094ffae4363c54094295f176bd27a7bb8dce)
+in a separate environment for old fitted objects and historical export
+formats. No automatic model conversion is claimed: retrain on original
+data and export a new portable v1 model. The Stage204 structured
+portable format and primary estimator signatures are unchanged.

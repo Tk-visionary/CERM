@@ -1,44 +1,185 @@
-# Benchmarking and performance claims
+# Benchmark evidence
 
-CERM keeps package validation separate from research-scale performance studies.
-The installable-library repository contains correctness, compatibility, and
-release checks; external benchmark protocols and results live in
-the separate research workspace.
+The numbers below are historical, controlled research comparisons on
+development datasets, not freshly tuned results on independent data.
+Keep exact train/test splits, random seeds, solver settings, dependency
+versions and thread limits when reproducing them. Report fit CPU,
+wall time, prediction cost and task loss separately.
 
-## Claims supported by this repository
+## Structured regression (Stage182)
 
-The package tests and CI are designed to support claims such as:
+16 numerical datasets, 32 outer splits. Paired geometric mean
+training CPU/RMSE ratios:
 
-- the documented Python API imports and follows its tested estimator contracts;
-- semantic, optimized, exported, and native paths satisfy their documented
-  equivalence or error-bound checks where implemented;
-- wheel/sdist metadata, installation, and package hygiene are reproducible;
-- supported Python and operating-system CI jobs pass for the release revision.
+| Reference | CPU ratio | RMSE ratio |
+| --- | ---: | ---: |
+| Stage108 adaptive regression | 0.806 | 0.924 |
+| XGBoost 800 trees | 0.427 | 0.970 |
+| CatBoost 800 trees | 0.249 | 1.012 |
 
-These checks are not evidence of general predictive or systems superiority over
-other tabular learners.
+Fixed GBDT settings, not equal-budget HPO. Prediction latency may be
+worse than XGBoost/CatBoost, and regression uses retained donors.
 
-## External performance claims
+## Binary classification (Stage196 comparison)
 
-Claims comparing CERM with XGBoost, LightGBM, CatBoost, scikit-learn, or other
-learners should be backed by an exact, immutable revision of the separately
-published research record that documents:
+13 reused numerical datasets, 26 splits, three fits per setting.
+Geometric ratios to Stage188 logistic and arithmetic mean log loss:
 
-- public task identifiers and fixed splits;
-- preprocessing and tuning budgets;
-- seeds and software versions;
-- failures and timeouts;
-- quality metrics at task level;
-- fit time, prediction time, memory, and model size where relevant;
-- statistical summaries and any preregistered promotion gates.
+| Strategy | CPU ratio | LL ratio | Mean LL |
+| --- | ---: | ---: | ---: |
+| logistic | 1.000 | 1.0000 | 0.297696 |
+| fixed | 0.476 | 1.0021 | 0.296472 |
+| histogram | 0.539 | 0.9686 | 0.295925 |
 
-README headline claims should not be copied from an exploratory or superseded
-experiment without a stable research revision supporting them.
+The histogram route provides a favorable speed/accuracy tradeoff on
+this panel, not uniform superiority. LightGBM was stronger under
+some aggregate metrics and on several additional datasets. Results
+depend on aggregation; near-zero losses can dominate geometric ratios.
 
-## Repository boundary
+## Other tasks
 
-The CERM library repository intentionally does not carry OpenML task manifests,
-raw benchmark tables, preregistrations, cross-library benchmark runners, or UNDR
-research runners. Those assets are maintained separately and will be published
-after their own release audit. Stable methods may later move into CERM through
-an explicit pull request.
+Stage199 checked 11 holdout conditions (9 real, 2 synthetic) against
+constant training-derived predictors. All improved the selected task
+loss and reported convergence on those conditions. These were
+functional checks, not a GBDT comparison. Stage200 adds numerical
+oracles for weighted objective functions; weighted and typed paths
+have not undergone a new broad competitive benchmark.
+
+Research scripts and raw datasets are kept in a separate workspace.
+Public integration tests verify task contracts, numerical identities,
+native/reference agreement, input adaptation and persistence.
+Performance research must not use outer test labels for model
+selection; repeated development-panel results are exploratory.
+
+
+## Wide input and distribution (Stage201)
+
+Fixed-policy development checks, single fit per setting with one BLAS
+thread. Sparse-signal synthetic regression: n=1200, 900 training,
+300 test, three seeds each at d=128/512/2048/4096. All 36 true signal
+axes selected; mean RMSE .260/.306/.278/.267 respectively. Median
+training CPU 1.927/1.606/1.708/1.961 seconds; fixed prefix controls
+RMSE 2.464/2.662/2.679/2.711. Oracle true-three-axis CERM means
+.232/.240/.227/.222, not a deployable comparison. Distributed linear
+signal n=1800 at d=128 and 512: projection-enabled RMSE .205/.506
+versus .840/1.033 for selected axes only (three seeds each).
+Digits with 176 real-image-derived features (raw pixels plus horizontal
+and vertical differences) gives mean log loss .123 versus .095 for the
+64 raw pixel baseline, accuracy .961 versus .970. Wide screening can
+lose predictive information; no general improvement is claimed.
+
+Distribution checks use disjoint point-training, reference, conformal,
+and test rows. Four heteroscedastic synthetic trials: 90% coverage
+.905 global vs .913 conditional, width 4.484 vs 3.563 and mean
+pinball .3333 vs .3106 over 19 quantiles. Four homoscedastic trials
+all fall back to the identical global distribution. Five reused real
+regression datasets, two splits each: mean 90% coverage .919 global
+vs .912 conditional, geometric width ratio .954 and pinball ratio .987.
+Conditional partition selected on 5/10 real splits. These are small
+exploratory functional comparisons, not conditional coverage guarantees
+or competitive GBDT evaluations. All metrics are test-derived; no test
+labels enter fitting or calibration.
+
+
+## Multi-output and weighted calibration (Stage202)
+
+Independent point-training/reference/conformal/test partitions, fixed
+policy, four splits per multi-output scenario. Correlated synthetic
+heteroscedastic responses use 1000 point-training rows, 500 reference,
+500 conformal and 1000 test rows. Energy heating/cooling is a reused
+real panel with half training, quarter held-out calibration, quarter
+test. Target simultaneous coverage 90%; the marginal method instead
+targets 90% separately per output. Means across splits:
+
+| Scenario | Marginal intervals: joint coverage | Max-score: joint coverage | Bonferroni: joint coverage | Max-score / Bonferroni mean width ratio |
+| --- | ---: | ---: | ---: | ---: |
+| Synthetic K=2 | .8705 | .91125 | .9440 | .83767 |
+| Synthetic K=5 | .75225 | .89875 | .9505 | .69305 |
+| Synthetic K=10 | .6335 | .9080 | .95125 | .66917 |
+| Energy K=2 | .859375 | .882813 | .925781 | .87324 |
+
+Width ratios are means of paired per-split ratios. The methods have
+different realized coverage, so smaller width is not an unconditional
+superiority claim. Empirical coverage averaged over a small number of
+splits can fall below 90% even when the theoretical marginal guarantee
+holds under its assumptions.
+
+A second synthetic experiment changes a binary covariate's prevalence
+from .15 (source) to .75 (target), leaving Y|X unchanged. The true
+density ratios are 5 for the high-noise group and .25/.85 otherwise.
+Eight independent trials per output count, 700 source training, 500
+reference, 500 conformal and 1800 target test rows. Global reference
+CDFs (conditional=False) isolate the weighting mechanism. Target
+90% whole-vector coverage:
+
+| Outputs | Unweighted | Reference weights only | Importance conformal |
+| --- | ---: | ---: | ---: |
+| 1 | .552569 | .888333 | .908125 |
+| 3 | .519583 | .733889 | .894792 |
+
+Mean widths for K=1 are 2.254/6.335/6.791; for K=3 they are
+3.869/5.783/7.801. Mean effective conformal sample size in importance
+mode is 132.9 of 500. No infinite intervals in these simulated trials.
+The example uses exact, not estimated, ratios and deliberately large
+shift. These are functionality/coverage checks, not a broad efficiency
+or predictive-accuracy benchmark.
+
+
+## Known offsets and exposures (Stage203)
+
+Fixed synthetic checks, four independent seeds for each of five losses,
+1200 training and 600 test rows. Known offsets have standard deviation
+0.7 (identity or log-link scale); Poisson also has positive variable
+exposures multiplied by three at test time. Compare CERM with and without
+supplying the known terms. No optimization on test data.
+
+| Loss / metric | Ignore known terms | Supply known terms |
+| --- | ---: | ---: |
+| Poisson deviance | 15.761830 | 1.133598 |
+| Gamma deviance | .848988 | .351605 |
+| Tweedie deviance (p=1.5) | 1.843682 | 1.220032 |
+| Squared RMSE | .795923 | .322221 |
+| Median pinball | .308693 | .122838 |
+
+Unweighted rate fitting followed by multiplication by the known scale
+gives Poisson deviance 1.327663, versus 1.133598 for the correct
+exposure-weighted objective (14.6% lower mean deviance). Manual
+transformation with the same helper exactly reproduces the rate
+predictions in all four trials. Independent direct shifted-objective
+oracles are covered by unit tests. These are deliberately designed
+known-information simulations, not evidence of broad GBDT superiority.
+All iterative heads reported convergence on these settings.
+
+
+## Portable inference replay (Stage204)
+
+Replay the same 32 regression and 78 binary model conditions used by
+previous stages. Export each model, restore it, and compare the entire
+held-out point predictions or class-probability arrays. All arrays
+matched exactly on the reference numerical stack; classification labels
+and decision scores matched too. The historical RMSE/log-loss metrics
+are unchanged. Stage201's 18 scalar distribution conditions and
+Stage202's 32 multi-output/shift conditions also match their historical
+metrics and the exported interval arrays (including both Stage201
+strategies and all Stage202 strategies).
+
+| Metric | Regression (32) | Binary (78) |
+| --- | ---: | ---: |
+| Portable bytes, median | 114911 | 17388 |
+| Portable / fitted pickle size, paired geometric mean | .31714 | .31819 |
+| Export CPU, median seconds | .003934 | .003032 |
+| Load CPU, median seconds | .002710 | .002487 |
+| Portable / fitted prediction CPU, paired geometric mean | .87995 | .73858 |
+
+Single fit/export/load, warm batch inference median of three timings.
+The comparison is against pickle protocol 5 of the same fitted model,
+not a compressed baseline or a latency SLA. This is a reused development
+panel; measurements ran alongside distribution replay and can vary
+with system load. Size depends on retained donor and calibration data.
+
+A separate 11-model functional panel was exported on NumPy 1.26.4,
+SciPy 1.11.4, pandas 2.1.4 and loaded using the 18-file inference-only
+runtime. All 32 evaluated output arrays matched on the reference stack;
+the latest dependency stack (NumPy 2.5.5, SciPy 1.18.1, pandas 3.1.2)
+had maximum absolute difference 8.44e-14. These were the two local VM
+environments, not a cross-OS test or proof for every possible dataset.

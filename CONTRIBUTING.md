@@ -7,7 +7,6 @@ For local development:
 ```bash
 python -m pip install -e ".[test]"
 python -m pytest
-PYTHONPATH=src python scripts/run_estimator_checks.py
 python scripts/check_package.py
 python scripts/check_runtime_dependencies.py
 ```
@@ -17,11 +16,21 @@ python scripts/check_runtime_dependencies.py
 Changes to statistical behavior must include task-level tests and must state
 whether they are an exact rewrite, a bounded-exact search change, or an
 approximation. Changes to optimized or native backends must compare predictions
-against the semantic backend.
+against the reference numerical implementation.
+
+When changing a public method or constructor, review the generated
+[API contract inventory](docs/public_api_contract.md) and run
+`python scripts/check_api_contract.py --write` only for intentional changes.
+The existing public API checker rejects unreviewed signature or export drift.
+All Python fences in root Markdown and docs are executed in isolated temporary
+directories with deterministic example data; mark deliberately failing
+examples with `# docs-test: raises ExceptionName`. Use POSIX shell fences for
+installation commands; these are syntax-checked without running network, Git,
+installation or publication commands. Keep mathematical claims and evidence in
+[the guarantee ledger](docs/guarantees.md).
 
 Public API changes require a changelog entry and, after the API stabilizes, a
-deprecation path. New private scikit-learn access is allowed only inside
-`cerm._compat` and must have a public fallback.
+deprecation path. Use public scikit-learn APIs; private imports are not supported.
 
 Contributors must not submit code copied from a source whose license is
 incompatible or unknown. Any adapted third-party code must retain required

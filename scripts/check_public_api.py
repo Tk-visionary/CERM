@@ -18,34 +18,18 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from cerm import (  # noqa: E402
-    CERMClassifier,
-    CERMFusedRegressor,
-    CERMGeneralizedRegressor,
-    CERMRegressor,
-    CERMRidgeRegressor,
+    CERMClassifier, CERMRegressor, CERMStructuredRegressor, CERMAdaptiveClassifier,
 )
 from cerm._version import __version__  # noqa: E402
+from check_api_contract import check as check_api_contract  # noqa: E402
 
 
 ESTIMATORS = {
     "CERMClassifier": CERMClassifier,
     "CERMRegressor": CERMRegressor,
-    "CERMFusedRegressor": CERMFusedRegressor,
-    "CERMRidgeRegressor": CERMRidgeRegressor,
-    "CERMGeneralizedRegressor": CERMGeneralizedRegressor,
 }
-
-ALIAS_CASES = {
-    "search_effort": ("preset", "balanced", "balanced"),
-    "state_detail": ("max_bins", "medium", 8),
-    "feature_budget": ("max_features", 7, 7),
-    "interaction_search_features": ("max_interaction_features", 5, 5),
-    "interaction_budget": ("max_interactions", 3, 3),
-    "selection_fraction": ("subsample", 0.75, 0.75),
-    "feature_fraction": ("colsample", 0.75, 0.75),
-    "l2_regularization": ("reg_lambda", 2.0, 2.0),
-    "memory_limit_mb": ("max_memory_mb", 512.0, 512.0),
-}
+COMPATIBILITY = [(CERMStructuredRegressor,CERMRegressor),
+                 (CERMAdaptiveClassifier,CERMClassifier)]
 
 REQUIRED_PROJECT_URLS = {"Homepage", "Documentation", "Repository", "Issues", "Changelog"}
 
@@ -76,23 +60,8 @@ def inventory_parameters(text: str, estimator_name: str) -> set[str]:
     return set(re.findall(r"`([A-Za-z][A-Za-z0-9_]*)`", match.group(1)))
 
 
-def documented_aliases(text: str) -> dict[str, str]:
-    pattern = re.compile(
-        r"<!-- CERM-ALIASES:START -->(.*?)<!-- CERM-ALIASES:END -->",
-        re.DOTALL,
-    )
-    match = pattern.search(text)
-    if match is None:
-        fail("semantic alias inventory block missing")
-    pairs = re.findall(
-        r"\|\s*`([A-Za-z][A-Za-z0-9_]*)`\s*\|\s*`([A-Za-z][A-Za-z0-9_]*)`\s*\|",
-        match.group(1),
-    )
-    return dict(pairs)
-
-
 def check_parameter_inventory() -> None:
-    text = (ROOT / "docs" / "parameter_inventory.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs" / "api_reference.md").read_text(encoding="utf-8")
     for name, estimator in ESTIMATORS.items():
         actual = constructor_parameters(estimator)
         documented = inventory_parameters(text, name)
@@ -101,25 +70,9 @@ def check_parameter_inventory() -> None:
         if missing or stale:
             fail(f"{name} inventory mismatch; missing={missing}, stale={stale}")
 
-    documented = documented_aliases(text)
-    expected = {semantic: legacy for semantic, (legacy, _, _) in ALIAS_CASES.items()}
-    if documented != expected:
-        fail(f"semantic alias inventory mismatch; documented={documented}, expected={expected}")
-
-    for estimator_name, estimator in ESTIMATORS.items():
-        parameters = constructor_parameters(estimator)
-        for semantic, (legacy, sample, expected_value) in ALIAS_CASES.items():
-            if semantic not in parameters:
-                continue
-            if legacy not in parameters:
-                fail(f"{estimator_name} exposes {semantic} without historical {legacy}")
-            instance = estimator(**{semantic: sample})
-            actual_value = getattr(instance, legacy)
-            if actual_value != expected_value:
-                fail(
-                    f"{estimator_name} alias {semantic}->{legacy} resolves to "
-                    f"{actual_value!r}, expected {expected_value!r}"
-                )
+    for alias, primary in COMPATIBILITY:
+        if constructor_parameters(alias) != constructor_parameters(primary):
+            fail(f"Structured compatibility signature differs: {alias.__name__}")
 
 
 def check_release_metadata() -> None:
@@ -144,10 +97,11 @@ def check_release_metadata() -> None:
 
 def main() -> None:
     check_parameter_inventory()
+    check_api_contract()
     check_release_metadata()
     print(
         "public API checks passed: "
-        f"{len(ESTIMATORS)} estimator signatures, {len(ALIAS_CASES)} aliases, release metadata"
+        f"{len(ESTIMATORS)} estimator signatures, {len(COMPATIBILITY)} structured aliases, release metadata"
     )
 
 

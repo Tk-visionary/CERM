@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -38,6 +39,25 @@ def check_markdown_links() -> int:
     return checked
 
 
+def check_guarantee_evidence() -> int:
+    document = ROOT / "docs" / "guarantees.md"
+    text = document.read_text(encoding="utf-8")
+    entries = re.findall(r"(?m)^\| (G\d+) \| `(tests/[A-Za-z0-9_/]+\.py)::(test_\w+)` \|$", text)
+    ledger = re.findall(r"(?m)^\| (G\d+) \|", text.split("## Proof sketches", 1)[0])
+    if sorted(ledger) != sorted(row[0] for row in entries) or not ledger:
+        fail("guarantee ledger and evidence IDs differ")
+    references = set(re.findall(r"`(tests/[A-Za-z0-9_/]+\.py)::(test_\w+)`", text))
+    for relative, name in references:
+        path = ROOT / relative
+        if not path.is_file():
+            fail(f"missing guarantee evidence file: {relative}")
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if not any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name
+                   for node in ast.walk(tree)):
+            fail(f"missing guarantee evidence test: {relative}::{name}")
+    return len(references)
+
+
 def require_fields(path: Path, fields: tuple[str, ...]) -> None:
     text = path.read_text(encoding="utf-8")
     missing = [
@@ -51,6 +71,7 @@ def require_fields(path: Path, fields: tuple[str, ...]) -> None:
 
 def main() -> None:
     links = check_markdown_links()
+    evidence = check_guarantee_evidence()
     citation = ROOT / "CITATION.cff"
     require_fields(
         citation,
@@ -77,7 +98,7 @@ def main() -> None:
         if path.name == "config.yml":
             continue
         require_fields(path, ("name", "description", "title", "body"))
-    print(f"documentation checks passed: {links} local links")
+    print(f"documentation checks passed: {links} local links, {evidence} guarantee test references")
 
 
 if __name__ == "__main__":

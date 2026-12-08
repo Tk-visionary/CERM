@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "CERM"
 dynamic = ["version"]
-description = "Compiler-oriented finite-state models for tabular classification and regression"
+description = "Structured adaptive function models for tabular classification and regression"
 readme = "README.md"
 requires-python = ">=3.10,<3.14"
 license = "Apache-2.0"
@@ -17,7 +17,7 @@ keywords = [
   "classification",
   "regression",
   "multilabel-classification",
-  "finite-state-models",
+  "structured-function-models",
   "scikit-learn",
   "model-compilation",
 ]
@@ -77,12 +77,7 @@ where = ["src"]
 include = ["cerm*"]
 
 [tool.setuptools.package-data]
-cerm = [
-  "_internal/native/*.cpp",
-  "_internal/native/prebuilt/*/*.so",
-  "_internal/native/prebuilt/*/*.dylib",
-  "_internal/native/prebuilt/*/*.dll",
-]
+cerm = ["_internal/structured/*.c"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -97,12 +92,6 @@ filterwarnings = [
 source = ["cerm"]
 branch = true
 parallel = true
-omit = [
-  "src/cerm/_internal/cerm_embedding_graph_fusion.py",
-  "src/cerm/_internal/cerm_embedding_native_codegen.py",
-  "src/cerm/_internal/cerm_graph_autotune_v2.py",
-  "src/cerm/_internal/cerm_graph_native_codegen.py",
-]
 
 [tool.coverage.report]
 show_missing = true
@@ -127,5 +116,3 @@ ignore = ["E401", "E402", "E701", "E702", "E703", "E741", "F401", "F841", "I001"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["E501"]
-"examples/intuitive_parameters.py" = ["F821"]
-"examples/weighted_classification.py" = ["F821"]

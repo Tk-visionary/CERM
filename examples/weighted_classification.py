@@ -1,8 +1,8 @@
 import numpy as np
+from sklearn.datasets import load_breast_cancer
 from cerm import CERMClassifier
 
-# Raise the training cost of positive examples without discarding any rows.
-weights = np.where(y_train == 1, 5.0, 1.0)
-model = CERMClassifier(preset="balanced").fit(
-    X_train, y_train, sample_weight=weights
-)
+X,y=load_breast_cancer(return_X_y=True)
+w=np.where(y==1,2.,1.)
+model=CERMClassifier(random_state=42).fit(X,y,sample_weight=w)
+print(model.fit_diagnostics_)

@@ -1,112 +1,289 @@
-# Architecture
+# Structured architecture and algorithms
 
-CERM separates four concerns.
+The primary engine separates input adaptation, function representation,
+loss definitions and coefficient optimization. The structured engine is the sole training implementation.
 
-1. **Typed adaptation** converts numerical, missing, nominal, and embedding
-   inputs into continuous columns and finite states.
-2. **Semantic learning** fits a hierarchical quotient model with main, pair,
-   and conditional block operators.
-3. **Program optimization** applies exact table composition, factorization,
-   CSE, dead-term removal, and dense/mapped/sparse representation selection.
-4. **Backend lowering** produces optimized NumPy evaluation or specialized
-   native code.
+## Input representation
 
-`CERMClassifier.predict_proba` uses the exact optimized graph by default. The
-semantic program is retained as `program_`, so compiler choices do not overwrite
-or redefine the learned statistical model.
+The adapter passes finite numeric input through unchanged. It learns
+training medians for missing numeric entries and an indicator when
+missingness was observed. A categorical column has at most 16
+frequency-ranked levels plus other and missing states. No target encoding
+or inference-time fitting is used.
 
-Approximate dtypes are separate deployment decisions:
+For more than 64 adapted features, Stage201 screens every column on
+a training pilot of at most 1024 rows. It uses blocked standardized
+linear, absolute-value and sign-feature moments against standardized
+targets (at most 16 output sketch columns). Keep at most 48 direct axes,
+with a smaller budget at small n. Up to four ridge residual projections
+from omitted axes may be added after a pilot holdout improvement check.
+The projection gate is heuristic: marginal selection and target
+standardization have already used the pilot labels. The downstream
+structure-selection holdout is not independent of the preceding
+supervised screen. Outer evaluation must keep its test rows separate.
 
-- float64: exact reference lowering;
-- float32: calibrated approximate lowering;
-- int16: per-table symmetric quantization with an exported probability-error
-  bound.
+The original-dimensional screen costs O(m d K) moment operations
+plus O(d log d) ordering for fixed K <= 16 and pilot m <= 1024.
+The optional residual ridge uses bounded LSQR iterations and does
+not form a d-by-d Gram. Skip it if the dense omitted pilot would
+exceed eight million entries. Inference uses all adapted columns for
+accepted projections, in bounded row blocks. The dense input adapter
+still requires O(n d) storage/work at minimum. Neither exhaustive
+original-dimensional interaction search nor lossless reduction is
+claimed. Tables of width at most 64 preserve their previous path.
 
-Finite-state labels are stored with the smallest lossless unsigned width
-(`uint8`, `uint16`, or `uint32`) supported by the fitted cardinality. Native
-direct-state bounds use `uint64_t`; this keeps ordinary binary graphs compact
-without wrapping high-cardinality categorical states.
+## Scalar squared regression: Stage182
 
-## Calibration and training statistics
+The engine selects global and regional functions (raw/rank, hinges,
+spline and interaction shapes). It uses normal-equation statistics and
+Schur elimination for disjoint regions. For root Gram H and local blocks
+D_j, the effective root system subtracts C_j D_j^-1 C_j^T, with
+regularization included in the blocks. Nested linear hats share their
+sufficient moments across resolutions. The adaptive growth uses a fixed
+inner holdout and bounded search budgets.
 
-An accepted calibrator is compiled into the semantic coefficients before graph
-optimization. Therefore calibration does not add a runtime operator and exact
-semantic/optimized/native equivalence is preserved.
+Residual correction selects a small bank of metric views and local
+mean/linear neighbor smoothers. The final coefficient solve combines
+ordinary squared loss and a sampled-origin leave-one-out residual
+correction criterion. Training donors are retained. Exact neighbor
+queries have a worst-case quadratic cost, despite sampled screening.
+This is not a formal quasi-linear bound for regression.
 
-The optional training cache stores the selected finite-state matrix and reusable
-gradient/Hessian histograms. It is a training-side artifact and is deliberately
-excluded from semantic export and deployment packages.
+## Binary classification: Stage186/188/191
 
-## Compiled artifact lifecycle
+The optimized initial compiler reuses the structured dictionary and
+Gram statistics. Bernoulli negative log likelihood fits the coefficients.
+The adaptive Newton method solves the current Hessian system using
+matrix-vector products, reusable SPD preconditioners, Cholesky fallback
+and an actual-objective line search.
 
-`CompiledProgram.save()` packages the native library, portable adapter IR,
-input schema, class labels, backend metadata, and checksums. Common numeric and
-categorical schemas use pickle-free compiled program v2. `CompiledProgram.load()`
-verifies the package and rebinds the stable C ABI symbol without recompilation.
-Compiled bundle v2 stores a compatible shared adapter once for all heads.
-Embedding adapters or unusual Python category objects can fall back to the
-legacy trusted-joblib v1 format. Compiled packages remain guarded by
-operating-system and machine-architecture metadata.
+The fixed strategy stops after the initial dictionary. Logistic uses
+conditional spline perturbation and joint head refits. Histogram
+(default) screens one- and two-axis bin functions using residual and
+curvature sums. It solves a small ridge-plus-adjacent-bin-roughness
+Newton system and accepts corrections only when guarded inner
+validation improves. The final selected representation is refit on
+the supplied training data. These selection rules are heuristics.
 
-## Scaling parameter lowering
+## Shared reference heads: Stage199 and weighted Stage200
 
-The public scaling controls are lowered before semantic training:
+All additional loss/output families, and nonuniform weighted scalar
+fits, use one shared structured Recipes dictionary. A standardized
+ridge pilot screens bounded hinge and quadratic candidates by
+aggregate residual signal across outputs (up to 32 additional
+functions, 1024 pilot rows). The final coefficient matrix is p by K.
+For log-link regression log1p(y) is a representation surrogate only.
 
-```text
-raw/adapted features
-    -> deterministic colsample view
-    -> dynamic 4/8/16 state hierarchy from max_bins
-    -> stratified selection-row view from subsample
-    -> candidate selection
-    -> full-row fixed-architecture refit
-    -> semantic/optimized/native programs with the same feature view
-```
+For a design A, score F=A B and diagonal penalty Lambda, the objective
+is the sum of per-observation losses plus the quadratic coefficient
+penalty. The weighted path uses sum_i w_i loss_i plus the same
+penalty. Zero-weight rows are excluded from preprocessing and fitting.
+Unit weights retain the original optimized path. Nonuniform weights
+affect ridge pilot, candidate score, actual objective and derivatives;
+rank transforms on positive-weight rows are not weighted quantiles.
 
-`n_jobs` affects only independent fold or neighbor work. It does not alter the
-order of histogram accumulation inside one model, preserving deterministic
-serial/parallel results in tested paths.
+The private Loss protocol specifies value, pointwise contributions,
+initialization and response mapping. SmoothScalarLoss additionally
+specifies negative gradient and diagonal curvature. The vector
+DifferentiableLoss interface provides exact negative gradients.
+Squared loss uses shared Gram; Logistic/GLM use adaptive Newton.
+Softmax uses exact coupled first derivatives via L-BFGS, not an
+independent-diagonal approximation to its curvature. Quantile ADMM
+uses exact asymmetric soft-thresholding (thresholds scaled by weights),
+primal/dual residual checks and a shared Gram across quantiles.
 
-Portable categorical mappings use a compact typed parallel-array representation for homogeneous string, integer, Boolean, or floating-point categories. Existing row-wise mapping artifacts remain readable. This keeps the pickle-free runtime format competitive with compressed Python serialization without changing model semantics.
+This is a functional reference implementation, not full loss-aware
+hierarchical growth for all tasks. Iteration limits can produce a
+finite approximate result and ConvergenceWarning. The full loss
+gradient, convergence diagnostics and independent solver comparisons
+are covered by tests.
 
-## Shared multi-output representation
+## Computational scope
 
-The experimental shared path separates a target-neutral finite-state encoder
-from vector-valued output heads. Candidate structures are views over maximal
-encoded column banks. Head fitting is embarrassingly parallel, while validation
-scoring is fused into one sparse matrix multiplication. Portable IR stores flat
-arrays plus offsets, and native lowering emits one multi-output C++ library.
-Default OVR/independent modes remain available when output-specific structure is
-more important than shared execution efficiency.
+The binary histogram route uses bounded-width row statistics and
+sorting-related preprocessing; at fixed dimension, active width
+and search/iteration budget it avoids pairwise donor search. Active
+Gram construction and factorization still scale with width. Neither
+a uniform polylogarithmic bound in dimension/width nor universal
+generalization improvement is established. See [benchmarks](benchmarking.md).
 
-The opt-in adaptive shared-multiclass path adds a bounded residual basis after
-the base structure is fixed. Each `class_state_delta` node references one
-existing encoder level, raw feature, state, and target class; its lookup is
-masked to that class. The semantic evaluator and native compiler reuse the same
-quantized state value, so no secondary encoder or Python callback enters the
-runtime. Shared finite-state IR v3 stores typed descriptor arrays and packed
-lookup offsets with strict range, shape, finiteness, and class-mask checks.
 
-## Generalized objective backend
+## Conditional residual distribution and intervals (Stage201)
 
-Generalized regression separates representation selection from the loss head:
+For a fitted scalar regression model, use independent held-out calibration
+observations. Split them randomly into reference and conformal subsets.
+The reference subset selects at most one conditioning axis from the
+point prediction and all adapted features (including axes discarded by
+wide point-model screening). Signed residuals and log absolute residuals
+score quantile-cut strata. At most 1024 reference rows screen axes;
+the full reference subset estimates residual distributions. Require at
+least 12 observations in each selected stratum, penalize extra strata
+and axis search, and fall back to a global empirical distribution when
+the signal is insufficient.
 
-```text
-raw/typed input
-    -> one CERM finite-state representation
-    -> one shared sparse design
-    -> ObjectiveBackend target transform and solver heads
-    -> compact lookup/linear coefficients
-```
+For group g, mix the global and group empirical signed-residual CDFs
+with local weight n_g/(n_g+16). This yields a monotone, normalized
+discrete CDF; inverse quantiles use its exact empirical support. Add the
+point prediction to residual quantiles. For log-link models, clip
+response-scale quantiles/intervals at zero; residual survival
+itself remains on the signed residual scale.
 
-The internal `ObjectiveBackend` protocol validates targets, constructs the
-representation target, performs exact offset/exposure transformations, creates
-loss solvers, and applies the inverse link. Multi-quantile heads share the same
-representation and design; only the quantile solver calls are separate. The
-prediction loop preserves the single-head arithmetic order for bitwise equality
-with separately fitted quantile heads before optional non-crossing correction.
+For coverage c, take reference-distribution quantiles at (1-c)/2
+and (1+c)/2 as group-specific base bounds L_g,U_g. Let s_g be a
+positive reference scale (floored interquartile range). On the separate
+conformal rows, compute max(L_g-r, r-U_g, 0)/s_g. With m conformal rows,
+inflate both bounds by s_g times the ceil((m+1)c)-th smallest score.
+Use an infinite correction when the requested rank exceeds m.
+Under exchangeability of conformal and test observations, conditional
+on point-model training and reference data, the rank argument gives
+at least c marginal coverage for each fixed requested coverage.
+It is not a guarantee of conditional coverage, a confidence interval
+for the mean, or a guarantee that the empirical CDF is calibrated.
+Do not tune the point model or select calibration choices on these
+same conformal/test outcomes.
 
-Shared multi-output regression uses a different target-reduction contract: a
-weighted PC1 of standardized outputs selects the finite-state representation,
-then one multi-target Ridge head is fitted. Independent output-specific CERM
-models remain the default because a single PC1 representation is not universally
-sufficient.
+
+## Shared multi-output and weighted calibration (Stage202)
+
+The Stage201 scalar, unweighted reference route is preserved exactly.
+For vector responses and nonuniform reference weights, the new
+VectorResidualDistribution uses a single reference partition shared
+across outputs. Candidate axes include all adapted features and each
+point-prediction column. Residual and log-absolute-residual signals are
+standardized per output; average their weighted explained variation
+when choosing a split. This avoids choosing an axis solely because one
+target has large physical units. Weighted quantile cuts and a minimum
+effective group size of 12 guard the reference search. A group with
+weights w has effective count (sum w)^2 / sum(w^2); shrinkage toward
+the global weighted ECDF uses effective count / (effective count + 16).
+Zero reference weights contribute no empirical mass. CDFs use sorted
+positive-weight support and cumulative mass, and quantiles invert
+the exact empirical mixture. These are marginal empirical distributions,
+not a consistent estimator of an arbitrary multivariate conditional law.
+
+For each reference stratum g and output j, take marginal bounds
+L_gj,U_gj and positive scale s_gj as in Stage201. Compute on a separate
+conformal row i the vector of scores
+
+    S_ij = max(L_gj - r_ij, r_ij - U_gj, 0) / s_gj.
+
+With independent exchangeable conformal/test rows, calibrating each
+score column at rank ceil((m+1)c) provides marginal coverage c for
+that output. For simultaneous coverage, replace the vector score
+by max_j S_ij and calibrate that one scalar rank, then inflate each
+output by the same rank value times its own s_gj. The event that the
+maximum score is below the calibrated value is exactly the event that
+all outputs lie in the rectangle. This uses paired residual rows and
+does not assume independent outputs. Bonferroni correction is a
+separate valid but possibly more conservative construction.
+
+Arbitrary sample weights default to the **reference** mode: they
+affect only the reference distribution and its score function, not
+the conformal ranks. The reference weight choice must not use the
+conformal or test outcomes/rows. No covariate-shift coverage guarantee
+follows merely from weighting the reference distribution. The scalar
+uniform-reference optimization tests constancy only on reference rows.
+
+**Importance mode** implements weighted split conformal under known
+covariate shift. Suppose the conformal rows are iid from source P,
+the test row is independent from target Q, Q_X is absolutely
+continuous with respect to P_X, Q(Y|X)=P(Y|X), and w(X)=dQ_X/dP_X is
+known up to a common positive factor. Conditional on the independent
+point-model and reference fit, replace the unweighted score rank by
+the c-quantile of the measure with masses proportional to w(X_i) on
+each conformal score S_i and w(x) on positive infinity. Equivalently,
+select the smallest score whose cumulative calibration weight is at
+least c * (sum_i w(X_i) + w(x)); if none exists, use infinity.
+This applies to either a marginal output score or the maximum score.
+The resulting guarantee is target-population marginal coverage (or
+whole-vector marginal coverage for the maximum score) under these
+assumptions, not coverage conditional on a test feature vector or the
+realized calibration sample. Zero calibration mass yields infinity.
+Density-ratio estimation, arbitrary weighting for survey/dependence
+designs and estimated-ratio coverage bounds are not implemented.
+
+Reference: Tibshirani, Barber, Candes and Ramdas (2019),
+[Conformal Prediction Under Covariate Shift](https://proceedings.neurips.cc/paper/2019/hash/8fb21ee7a2207526da55a679f0332de2-Abstract.html).
+
+
+## Known predictor terms (Stage203)
+
+An offset is a fixed additive term, not a trainable feature. Identity-link
+losses use adjusted target y-o before supervised representation selection
+and coefficient fitting. Squared multi-output permits one offset per row
+or a matrix per row/output. Multi-quantile heads share one row offset.
+
+For a log link, the total predictor is eta=f(x)+o+log(e), where exposure
+e is supported for Poisson only. Set s=exp(o+log(e)) (unit exposure when
+omitted). For Tweedie half-deviance of power p in [1,2],
+
+    D_p(y,s*mu) = s**(2-p) * D_p(y/s,mu).
+
+Thus train with y/s and effective weight w*s**(2-p), preserving the
+same diagonal coefficient penalty and original objective up to
+target-only constants. Poisson (p=1) multiplies weights by s;
+Gamma (p=2) leaves weights unchanged. This is not equal weighting
+of rates. Apply the transformation before wide feature screening,
+weighted pilot statistics and head fitting. As in other weighted
+routes, effective nonuniform weights select the reference engine.
+For identity squared loss the original unweighted optimized route
+remains available on adjusted targets. No-metadata and neutral-metadata
+paths preserve prior predictions. Finite positive scales and
+representable targets and weights are required in floating point.
+
+At prediction, add the new offset/log exposure to the raw score before
+the inverse link (the existing exp range safeguard is retained).
+Do not multiply a previously clipped rate by exposure. Neither old
+metadata arrays nor learned offset coefficients are required for
+inference. All calibration and distribution calls forward the known
+terms to the fitted point prediction, so residuals are in the total
+response units. Exchangeability or known density-ratio assumptions must
+include the full observed metadata. Exposure changes do not by
+themselves define how residual distributions should scale. Conditional
+strata still use adapted features and point predictions; this is not
+a distribution-specific count likelihood for residual calibration.
+
+
+## Frozen portable inference (Stage204)
+
+The portable file is a canonical JSON object with four fields:
+format ("cerm.structured.portable"), version (integer 1), sha256
+(hex digest of the canonical state object), and state. Arrays use a
+fixed tag, shape and base64 little-endian bytes (float64, int64,
+boolean); primitive label arrays are stored explicitly. JSON keys
+are sorted, compact separators and ASCII escaping are used, and
+nonfinite floating-point values are rejected. No Python object graph,
+module/class name resolution, eval, pickle, or executable program
+appears in the data. A 512 MiB file/array limit and structural checks
+reject unsupported formats and malformed states. These are defensive
+checks, not a resource sandbox for adversarial inputs.
+
+The exporter retains only the fitted input adapter, optional wide
+projection, quantile knots, selected recipes, routing cuts, coefficients,
+link/crossing rule, class labels and binary histogram corrections. For
+a regional residual smoother, retain donor coordinates in each selected
+metric view, final standardized donor residuals, clip scale, and the
+parameters of any learned metric. The training targets, full design
+matrix, Gram statistics, RNG, optimizer and validation search state are
+not serialized. Exact neighbor inference still requires donor geometry,
+so this format is not a privacy mechanism or a fixed-size model.
+
+The runtime evaluates the versioned root/local recipe instruction set,
+the same disjoint route, the same ordered coefficients and correction
+functions, and the same inverse link. Local ridge interpolation uses
+the same SciPy KD-tree and NumPy linear algebra as the fitted model.
+No training, recipe discovery or native compilation is performed.
+All supported recipe evaluation opcodes are checked against the
+training evaluator. Shared distribution prediction methods are reused,
+and calibrated empirical support/CDF tables, paired calibration
+residuals and optional density-ratio weights are preserved, not recomputed
+from training data. Importance intervals still require query weights.
+
+An optional source-generated runtime.zip contains the explicit
+18-file Python inference dependency closure and license notices.
+It can run separately from the training package with NumPy, SciPy,
+pandas and threadpoolctl. The standard CERM package defers importing
+its estimators until requested, so load_portable does not load sklearn.
+Floating-point library/platform differences and nearest-neighbor ties
+can affect results; same-stack exact replay is tested, cross-stack
+agreement is numerical rather than a bitwise cross-platform guarantee.

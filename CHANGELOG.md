@@ -1,5 +1,107 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking alpha migration:** remove the legacy finite-state, fused,
+  ridge/generalized/multi-task and previous perturbation engine implementations,
+  historical constructor/configuration APIs, native platform-wheel pipeline
+  and their dedicated tests and documentation. Retain the two primary
+  structured estimators, their structured compatibility names, and portable v1.
+  Old model artifacts require the historical source environment; retrain
+  to use the current engine.
+
+- Add versioned data-only structured export and load_portable inference
+  for all current tasks and calibrated distributions, including known
+  predictor terms. Provide a reproducible inference-only runtime zip
+  without training/legacy implementations or native compilation.
+
+- Support known regression offsets and Poisson exposure with exact
+  target/weight transformations, including prediction, scoring and
+  residual distribution calibration.
+
+- Extend residual calibration to multi-output squared regression with
+  shared conditional strata, marginal CDFs and maximum-score simultaneous
+  intervals. Add weighted reference distributions and known-covariate-shift
+  importance conformal calibration with a query-specific infinity atom.
+
+- Support wide dense inputs through bounded supervised marginal screening
+  and optional omitted-feature residual projections; preserve the <=64
+  adapted-feature path.
+- Add scalar held-out residual calibration, conditional empirical CDF,
+  residual survival, quantiles and split-conformal prediction intervals.
+
+- Make the structured engine the default CERMRegressor and CERMClassifier.
+  The former default classes retain their original module identity under
+  cerm.legacy; advanced historical keywords require the explicit legacy import.
+- Add reference weighted objectives across tasks and train-only numeric
+  missing/categorical adaptation, preserving the finite numeric unit-weight path.
+- Narrow the primary export surface and consolidate docs. Preserve the full
+  historical documentation in the Stage199 Git snapshot and keep license notices.
+- Repair NumPy compatibility; separate reproducible reference and latest CI.
+
+- Extend the opt-in structured regressors/classifiers to generalized losses,
+  multiclass, multilabel and multi-output squared regression via shared-basis
+  reference heads. Retain original scalar squared and binary routes.
+
+- Share private structured squared/logistic loss contracts, coefficient solvers,
+  active-space linear algebra and regional moment elimination. Preserve
+  Stage182/188/191 selection and public estimator behavior.
+
+- Add opt-in `CERMStructuredRegressor` (Stage182) and
+  `CERMAdaptiveClassifier` (Stage186/188 and Stage191 histogram correction).
+- Share structured basis compilation, conditional statistics and optional
+  native kernels with portable NumPy/SciPy fallbacks. Retain fixed-basis
+  and logistic-perturbation binary strategies.
+- Preserve existing estimator defaults, typed-input and export contracts.
+
+- Add a separate alpha `CERMAdaptiveRegressor` with a jointly fitted spline
+  and projection backbone, gated donor correction, optional progressive local
+  refinement, and private optional native kernels with Python fallback.
+- Preserve the existing fused `CERMRegressor` API and default.
+- Add fitted-state persistence and numeric input validation for the new family.
+
+## 1.0.1a1
+
+Development alpha following the initial public snapshot. A source version bump
+does not itself publish a new distribution to PyPI. The public estimator defaults
+remain unchanged; experimental options are not promoted by this update.
+
+### Reliability and correctness
+
+- Validate contained export paths, required artifact digests and sizes, nested
+  manifests and permitted native symbols. Treat native libraries and joblib as
+  trusted-code artifacts, not authenticated interchange.
+- Normalize invalid numeric parameters, remove committed backup sources, and
+  improve package hygiene.
+- Use selection-partition-local adapters for fused regression, separate
+  correction-scale calibration from validation selection, match the deployed
+  small-sample gate, and fall back for degenerate residual heads.
+- Guard residual optimization and record solver diagnostics.
+
+### Experimental statistical and computational improvements
+
+- Add optional monotone residual survival and adaptive numeric state resolution.
+- Add optional certified ordinal pair ranking, implicit state-code objectives,
+  shared-coordinate warm starts and native residual training.
+- Add a private interpolated-state research estimator and adaptive gate, with
+  shifted Ridge solvers, implicit tensor kernels, guarded binary64 score
+  certificates, large matrix-free refit error bounds and dispatched AVX2
+  kernels. These are not new public estimator or deployment contracts.
+- Document certificate assumptions and fallbacks; no universal performance or
+  cross-platform numerical-certification claim is made.
+
+### Documentation and validation
+
+- Correct estimator, parameter, persistence and task documentation; separate
+  private research notes from the public regression guide.
+- Check the live public API inventory, execute Python documentation examples,
+  syntax-check shell snippets, and connect mathematical guarantees to tests.
+- Explain model equations, optimization objectives and guarantee boundaries.
+- Replace an overly strict shared-native parity test threshold with a small
+  floating-point tolerance (four binary64 epsilons) plus class-label parity;
+  the reference/native prediction algorithms are unchanged.
+
+
 ## 1.0.0a1
 
 Initial public repository snapshot for CERM 1.0.0a1. PyPI publication is a separate release step.
