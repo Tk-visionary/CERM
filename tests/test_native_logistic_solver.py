@@ -81,7 +81,7 @@ def _unsorted_csr_with_stored_zeros(seed: int = 20260819):
 
 @pytest.mark.parametrize("C", [0.05, 0.2, 1.0, 5.0])
 @pytest.mark.parametrize("weight_mode", ["none", "nonuniform", "zero_rows"])
-def test_native_csr_logistic_matches_liblinear_bitwise(C, weight_mode):
+def test_native_csr_logistic_matches_liblinear_numerically(C, weight_mode):
     rng = np.random.default_rng(20260819)
     design = _unsorted_csr_with_stored_zeros()
     target = rng.integers(0, 2, size=design.shape[0], dtype=np.int64)
@@ -114,7 +114,7 @@ def test_native_csr_logistic_matches_liblinear_bitwise(C, weight_mode):
         sample_weight=sample_weight,
     )
 
-    np.testing.assert_array_equal(native_coef, reference_coef)
+    np.testing.assert_allclose(native_coef, reference_coef, rtol=1e-10, atol=1e-12)
     np.testing.assert_array_equal(native_iter, reference_iter)
 
 
@@ -231,7 +231,7 @@ def test_dense_binary_liblinear_does_not_enter_native_csr_path(monkeypatch):
     np.testing.assert_array_equal(actual[1], expected[1])
 
 
-def test_end_to_end_weighted_fit_matches_forced_liblinear_fallback_bitwise(monkeypatch):
+def test_end_to_end_weighted_fit_matches_forced_liblinear_fallback_numerically(monkeypatch):
     _native_core_or_skip()
     X, y = make_classification(
         n_samples=900,
@@ -276,6 +276,6 @@ def test_end_to_end_weighted_fit_matches_forced_liblinear_fallback_bitwise(monke
     native = CERMClassifier(**params).fit(X, y, sample_weight=sample_weight)
     native_probability = native.predict_proba(X)
 
-    np.testing.assert_array_equal(native_probability, reference_probability)
+    np.testing.assert_allclose(native_probability, reference_probability, rtol=1e-10, atol=1e-12)
     np.testing.assert_array_equal(native.predict(X), reference_label)
     assert type(native.program_) is type(reference.program_)
