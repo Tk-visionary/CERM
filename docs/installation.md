@@ -24,3 +24,24 @@ machine-learning package is needed. Portable deployment needs only the numerical
 see [API reference](api_reference.md#portable-inference).
 
 See [development](development.md) for reproducible CI environments.
+
+
+## Optional fused C++ acceleration
+
+Stage206 includes an experimental fused C++17 training backend for the
+structured squared-regression and binary-classification hot paths.
+Opt in with the environment variable:
+
+```bash
+CERM_FUSED_CPP=1 python train.py
+```
+
+A C++17 compiler named c++ is required on a supported POSIX system.
+The source is bundled in the pure Python wheel, compiled lazily in a
+temporary directory once per process, and loaded using ctypes. No
+network access or changes to the installed package are needed.
+Compilation failure or unavailable compiler falls back to the
+established implementation. CERM_PERTURBATION_PYTHON=1 disables
+both the C and C++ optional kernels. The default does not compile the
+new C++ source; repeated fits can amortize its cold compilation cost.
+Portable inference does not depend on these kernels.

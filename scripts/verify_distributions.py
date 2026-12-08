@@ -33,7 +33,7 @@ def _require_suffixes(names: set[str], suffixes: set[str], kind: str) -> None:
 
 ALLOWED_ROOT = {"__init__.py","_version.py","_show_versions.py",
                 "structured.py","portable_model.py","_internal","_portable"}
-KERNELS = {"hatmom.c","tree.c","native_local.c","split_moments.c"}
+KERNELS = {"hatmom.c","tree.c","native_local.c","split_moments.c","fused.cpp"}
 
 
 def check_source_payload(names):
@@ -44,9 +44,9 @@ def check_source_payload(names):
             raise RuntimeError(f"unexpected engine file: {name}")
         if parts[1]=="_internal" and len(parts)>2 and parts[2] not in ("__init__.py","structured",""):
             raise RuntimeError(f"unexpected private engine file: {name}")
-        if name.endswith((".so",".dll",".dylib",".cpp",".pyd")):
+        if name.endswith((".so",".dll",".dylib",".pyd")):
             raise RuntimeError(f"unexpected packaged native binary/source: {name}")
-    found={name.split("/")[-1] for name in files if name.endswith(".c")}
+    found={name.split("/")[-1] for name in files if name.endswith((".c",".cpp"))}
     if found!=KERNELS or not all("cerm/_internal/structured/"+k in files for k in KERNELS):
         raise RuntimeError("incorrect structured kernel payload")
 

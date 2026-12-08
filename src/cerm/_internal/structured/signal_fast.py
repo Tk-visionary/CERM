@@ -24,19 +24,25 @@ class SignalPartition(Partition):
    self.children[i]=()
    if lev>=depth or len(ix)<2*min_leaf:return
    p=np.sort(rng.choice(ix,min(pilot,len(ix)),replace=False))
-   A=matrix(sub(p),recs);res=r[p];Q=A*A;E=A*res[:,None]
-   h=E.sum(0);v=Q.sum(0)
-   mask=[];candidates=[]
+   res=r[p];candidates=[]
    for j in range(d):
     # Use an exact midpoint of distinct observed pilot values.
     for z in np.unique(np.quantile(R[p,j],[.125,.25,.375,.5,.625,.75,.875])):
      m=R[p,j]<=z
      mmin=max(12,min_leaf*len(p)/len(ix))
      if m.sum()<mmin or (~m).sum()<mmin:continue
-     mask.append(m);candidates.append((j,float(z)))
-   if not mask:return
-   B=np.ascontiguousarray(mask,dtype=float)
-   L,V=splitmom(R[p],E,Q,candidates)
+     candidates.append((j,float(z)))
+   if not candidates:return
+   C0=sub(p)
+   from .fused_native import recipe_split
+   fused=recipe_split(C0,res,recs,candidates)
+   def reference():
+    A=matrix(C0,recs);Q=A*A;E=A*res[:,None]
+    return E,Q,E.sum(0),Q.sum(0)
+   if fused is None:
+    E,Q,h,v=reference()
+    L,V=splitmom(R[p],E,Q,candidates)
+   else:L,V,h,v=fused
    # Frozen-root fit of a scalar residual direction, independent
    # left/right coefficient versus same coefficient over whole region.
    # Include a small ridge penalty and avoid weak tiny-support columns.
@@ -46,6 +52,8 @@ class SignalPartition(Partition):
    flat=int(np.argmax(gain));best=float(gain.flat[flat]);tol=1e-10*max(1.,float(res@res))
    near=np.flatnonzero(gain.ravel()>=best-tol)
    if len(near)>1 or abs(best-max(.002*float(res@res),1e-10))<=tol:
+    if fused is not None:E,Q,h,v=reference()
+    B=np.asarray([R[p,j]<=z for j,z in candidates],dtype=float)
     L=B@E;V=B@Q;gain=L*L/(V+reg)+(h-L)**2/(np.maximum(v-V,0.)+reg)-h*h/(v+reg)
     flat=int(np.argmax(gain))
    c,k=np.unravel_index(flat,gain.shape)

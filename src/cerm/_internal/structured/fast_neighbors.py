@@ -48,6 +48,14 @@ def predictions(A,B,r,ks=(8,16,32,64),linear=True,quad=True,neighbors=None,brute
  if not ks:return {}
  ds,ix=query(A,B,max(ks),brute) if neighbors is None else neighbors
  ans={};cap=3*max(float(r.std()),1e-12)
+ if linear and not quad and wanted is None:
+  from .fused_native import linear_bank
+  fused=linear_bank(A,B,r,ds,ix,ks)
+  if fused is not None:
+   a,b=fused
+   for j,k in enumerate(ks):
+    ans[(k,'mean')]=np.clip(a[j],-cap,cap);ans[(k,'linear')]=np.clip(b[j],-cap,cap)
+   return ans
  if d<=2 and linear and not quad and wanted is None:
   from .native_local import low_bank
   a,b=low_bank(A,B,r,ds,ix,ks)

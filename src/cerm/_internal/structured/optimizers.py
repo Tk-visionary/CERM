@@ -13,7 +13,9 @@ from .losses import SquaredLoss, SmoothScalarLoss
 
 def hessian(A,w,pen):
  # SYRK uses only lower triangle; mirror for scipy Cholesky.
- T=np.asfortranarray(A*np.sqrt(w)[:,None])
+ from .fused_native import weighted_design
+ T=weighted_design(A,w)
+ if T is None:T=np.asfortranarray(A*np.sqrt(w)[:,None])
  H=dsyrk(1.,T,trans=1,lower=1)
  H=H+np.tril(H,-1).T
  H.flat[::len(pen)+1]+=pen

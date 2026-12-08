@@ -77,7 +77,7 @@ where = ["src"]
 include = ["cerm*"]
 
 [tool.setuptools.package-data]
-cerm = ["_internal/structured/*.c"]
+cerm = ["_internal/structured/*.c", "_internal/structured/fused.cpp"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
