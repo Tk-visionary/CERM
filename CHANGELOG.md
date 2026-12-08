@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add experimental exact sparse spline statistics and shared
+  multi-output Gram/factor reuse, plus a separate logarithmic-size
+  structure pilot with full-data streamed quadratic refit. Default
+  estimator and portable v1 remain unchanged.
+
 - Add experimental multi-output quadratic profile moments, reusing
   inner Gram and response blocks for validation and full refit.
   Optional residual-driven finer spline enrichment with an incremental

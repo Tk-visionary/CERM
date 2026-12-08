@@ -504,3 +504,75 @@ Initial simultaneous rich pool trials were not retained; final
 incremental residual resolution preserves the accepted coarse
 span and compares a bounded nested prefix. No general superiority
 or full-distribution accuracy improvement is claimed.
+
+
+## Stage212 sparse moments and logarithmic pilots
+
+Frozen Stage211 adaptive mode versus Stage212 exact and log opt-ins,
+warm C++ kernels, one thread, alternating paired process CPU medians.
+Historical six conditions use five repeats; external three and new
+synthetic panels use three. The external splits are the same reused
+held-out panels as Stage211, not a new independent real-data
+accuracy panel. Selection settings were explored on historical and
+training-only development splits; the 35% cutoff was chosen after
+an initial 8192-row synthetic experiment with 70% cutoff showed
+a substantial error increase. Final synthetic row scaling uses
+nested training sets and a common independently held-out test block.
+
+| Panel | Exact CPU / Stage211 | Log CPU / Stage211 | Exact RMSE ratio | Log RMSE ratio |
+| --- | ---: | ---: | ---: | ---: |
+| Historical 6, system BLAS | .855418 | .847096 | 1.0 | 1.0 |
+| Historical 6, OpenBLAS | .870127 | .874330 | 1.0 | 1.0 |
+| External 3, system BLAS | .876345 | .760526 | 1.0 | 1.005303 |
+| External 3, OpenBLAS | .925850 | .808912 | 1.0 | 1.005303 |
+| Row scaling 4, OpenBLAS | .914778 | .806977 | 1.0 | .999264 |
+| Output scaling 4, OpenBLAS | .944096 | .711985 | 1.0 | 1.028701 |
+
+Geometric ratios. Max exact prediction difference across these
+panels 2.35e-11, relative RMSE differences below 2e-13. Not
+universal equality on ties. All measured portable predictions and
+prior v1 reader predictions agree with the fitted model within
+the experiment's numerical tolerance. The external sampled branch
+is used only on SARCOS: 44484 rows, 7630 search rows. OpenBLAS
+Stage211/exact/log CPU .5650/.5575/.3673s, RMSE
+2.157389/2.157389/2.191894 (log +1.5994%). System BLAS log CPU
+ratio .55150. The other two external datasets retain full-row
+structure selection; prior Parkinsons patient-disjoint failure
+remains. No new GBDT comparison.
+
+| Synthetic rows, d=12, K=7 | Search rows in log mode | Stage211 CPU s | Log CPU s | Stage211 RMSE | Log RMSE |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2048 | 2048 | .0793 | .0665 | .514124 | .514124 |
+| 8192 | 8192 | .1426 | .1254 | .480856 | .480856 |
+| 32768 | 7200 | .3554 | .2786 | .437406 | .444436 |
+| 65536 | 8192 | .6492 | .4767 | .420998 | .413120 |
+
+Output-scaling experiment (32768 train, 2048 test, d=12, nested
+2/8/32/64 synthetic targets, 7200 search rows):
+log CPU ratios .688/.706/.747/.708; RMSE ratios approximately
+1.0923/1.1148/.9598/.9582. Hence the worst log RMSE deterioration
+in the panel is 11.5%, not uniform accuracy preservation. Both
+modes remain experimental, default off.
+
+Separate large sampled-only experiment (d=8, K=7, nested training
+and common held-out synthetic data; three repeats for nonlinear
+conditions). Stage211 adaptive is outside its size scope at
+131072 and 262144, so do not report a speed ratio against it.
+
+| Training rows | Search rows | Median total fit CPU s | Last-repeat structure CPU s | RMSE |
+| --- | ---: | ---: | ---: | ---: |
+| 65536 | 8192 | .41384 | .09971 | .348640 |
+| 131072 | 9248 | .78561 | .09859 | .367602 |
+| 262144 | 10368 | 1.43707 | .10670 | .335726 |
+
+Structure time is nearly flat on these three runs, consistent with
+a bounded logarithmic-size pilot, not an empirical proof of an
+asymptotic rate. Total fit still increases. Separate 131072-row
+linear rejection sanity check (single fit per route): sampled
+reference fallback .28347s vs basic .55367s, RMSE .401964 vs
+.401952. The sampled dictionary can differ on rejection.
+Initial CSR sparse-matrix approach was slower at small n; not
+retained. Native sparse moments and block reuse improve the exact
+route modestly. Smaller pilot multipliers and earlier switching
+were rejected due to accuracy loss. All final benchmark artifacts
+and earlier trials are retained in the VM evidence directory.

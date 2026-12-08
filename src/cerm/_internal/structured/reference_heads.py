@@ -23,10 +23,16 @@ class ReferenceHeads:
         basis = None
         basis_diag = {}
         mo_mode=os.environ.get("CERM_MULTIOUTPUT_211","off")
-        mo=isinstance(self.loss,MultiSquaredLoss) and mo_mode in ("profile","adaptive") and sample_weight is None
+        if mo_mode not in ("profile","adaptive"):
+            mo_mode="off"
+        mo212=os.environ.get("CERM_MULTIOUTPUT_212","off")
+        if mo212 in ("exact","log"):
+            mo_mode="fast" if mo212=="exact" else "log"
+        mo=isinstance(self.loss,MultiSquaredLoss) and mo_mode in ("profile","adaptive","fast","log") and sample_weight is None
         if mo:
-            from .multioutput_basis import fit_multioutput_profile
-            selected,basis_diag=fit_multioutput_profile(X,y,self.seed,mo_mode)
+            from .multioutput_basis import fit_multioutput_profile, fit_logarithmic_multioutput
+            solve=fit_logarithmic_multioutput if mo_mode.startswith("log") else fit_multioutput_profile
+            selected,basis_diag=solve(X,y,self.seed,mo_mode)
             if selected is not None:
                 self.basis,self.beta,self.diagnostics=selected
                 self.diagnostics.update(basis_diag,basis_width=self.basis.width_,weighted=False)

@@ -182,3 +182,29 @@ with n*(3*d+97)<=20 million design-size budget. Other cases retain
 the original reference route. Nonuniform observation weights are
 not supported by the new structure search. Existing offset handling,
 distribution calibration and portable v1 remain available.
+
+
+## Experimental sparse moments and logarithmic multi-output pilots (Stage212)
+
+```bash
+CERM_FUSED_CPP=1 CERM_MULTIOUTPUT_212=exact python train.py
+```
+
+The exact mode implements the Stage211 adaptive policy with sparse
+spline moments and reusable Gram blocks. The optional compiler is
+not required: dense NumPy/SciPy moments remain available. Summation
+order and near-tied dictionary scores may differ; not a bitwise or
+universal accuracy guarantee.
+
+Set CERM_MULTIOUTPUT_212=log to also bound the structure pilot by
+ceil(32 log2(n)^2) rows, with full-row search retained when that
+budget is at least 35% of n. Accepted structure, or a reference
+dictionary compiled on the same pilot after rejection, receives an
+exact full-training ridge refit in 4096-row design blocks. This can
+change prediction accuracy even after rejection. The sampled branch
+does not need the Stage211 full-design size cap; the pilot still
+obeys that cap. Neither mode is enabled by default. These options
+take precedence over Stage211 for eligible unweighted multi-output
+squared regression (at least 256 rows, up to 64 adapted features
+and 64 outputs). Other cases retain the reference path. No public
+signature, dependency or portable format-version change.

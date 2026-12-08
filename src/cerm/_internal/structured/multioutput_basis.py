@@ -11,6 +11,7 @@ from .shared_basis import SharedBasis
 from .fast_initial_stats import matrix
 from .linear_algebra import chol, inv
 from .guarded_basis import conditional_order, penalty
+from .logarithmic_search import spline_stats, spline_normalization, native_pair_scores
 
 
 class ProfileBasis(SharedBasis):
@@ -19,12 +20,13 @@ class ProfileBasis(SharedBasis):
     Tied scores can reorder under different summation orders.
     """
 
-    def compile(self,X,Y):
+    def compile(self,X,Y,*,reuse_moments=False):
         g=self.grammar=Recipes(X);C=g.coords(X);d=X.shape[1]
         base=[("one",)]+[(t,j) for t in ("raw","rank") for j in range(d)]+[("hinge",j,.5) for j in range(d)]
         A=matrix(C,base,g.eval)
         sd=Y.std(axis=0);T=(Y-Y.mean(0))/np.where(sd>1e-12,sd,1.)
-        L=chol(A.T@A+np.diag(penalty(A.shape[1])))
+        G0=A.T@A
+        L=chol(G0+np.diag(penalty(A.shape[1])))
         r=T-A@inv(L,A.T@T)
         ix=np.sort(np.random.default_rng(self.random_state).choice(len(X),min(1024,len(X)),replace=False))
         V=tuple(z[ix] for z in C);rv=r[ix]
@@ -38,7 +40,13 @@ class ProfileBasis(SharedBasis):
         order=np.argsort(-scores,kind="stable")
         added=[pool[j] for j in order[:self.extra] if scores[j]>1e-12]
         g.active=base+added;self.width_=len(g.active)
-        return np.column_stack([A,matrix(C,added,g.eval)]),C
+        Z=matrix(C,added,g.eval)
+        if reuse_moments:
+            cross=A.T@Z
+            G=np.block([[G0,cross],[cross.T,Z.T@Z]])
+            H=np.vstack([A.T@Y,Z.T@Y])
+            return np.column_stack([A,Z]),C,G,H
+        return np.column_stack([A,Z]),C
 
     def fit_transform(self,X,target,sample_weight=None):
         if sample_weight is not None:
@@ -56,9 +64,12 @@ def moments(A,Y):
     return G,H,L,inv(L,H)
 
 
-def pair_scores(C,r):
+def pair_scores(C,r,*,native=False):
     """Shared bin indices; no per-row/per-pair dense outer tensor."""
     R=C[0];n,d=R.shape
+    if native:
+        result=native_pair_scores(R,r)
+        if result is not None:return result
     ii,jj=np.triu_indices(d,1)
     bins=np.minimum((R*5).astype(int),4)
     out=[]
@@ -75,38 +86,51 @@ def pair_scores(C,r):
     return sorted(out,reverse=True)
 
 
-def tensor_candidates(C,r,pairs,resolutions=(5,),rank=2):
+def tensor_candidates(C,r,pairs,resolutions=(5,),rank=2,*,sparse=False):
     out=[]
     for _,i,j in pairs:
         for mode,U in enumerate((C[0],C[3])):
             for k in resolutions:
-                B=lattice(U[:,i],U[:,j],k)
-                z=inv(chol(B.T@B+.75*np.eye(k*k)),B.T@r)
+                if sparse:
+                    G,H=spline_stats(U[:,i],U[:,j],r,k)
+                else:
+                    B=lattice(U[:,i],U[:,j],k);G,H=B.T@B,B.T@r
+                z=inv(chol(G+.75*np.eye(k*k)),H)
                 u,s,_=svd(z,full_matrices=False,check_finite=False)
                 for c,v in zip(u[:,:rank].T,s[:rank]):
                     if v<1e-10:continue
-                    f=B@c;sd=float(f.std())
+                    if sparse:
+                        mu,sd=spline_normalization(G,c,len(r))
+                    else:
+                        f=B@c;mu=float(f.mean());sd=float(f.std())
                     if sd>1e-7:
-                        out.append(("tensor",mode,i,j,k,c.copy(),float(f.mean()),sd))
+                        out.append(("tensor",mode,i,j,k,c.copy(),mu,sd))
     return out
 
 
-def univariate_candidates(C,r):
+def univariate_candidates(C,r,*,sparse=False):
     """Learn residual spline directions shared across outputs."""
     d=C[0].shape[1];out=[]
     for mode,U in enumerate((C[1],C[2])):
         for j in range(d):
             x=U[:,j];lo=float(x.min());hi=float(x.max())
             if hi-lo<1e-8:continue
-            k=17;kn=np.linspace(lo,hi,k);B=hats((x-lo)/(hi-lo),k)
+            k=17;kn=np.linspace(lo,hi,k);t=(x-lo)/(hi-lo)
             D=np.diff(np.eye(k),n=2,axis=0)
-            z=inv(chol(B.T@B+.5*np.eye(k)+.25*D.T@D),B.T@r)
+            if sparse:
+                G,H=spline_stats(t,None,r,k)
+            else:
+                B=hats(t,k);G,H=B.T@B,B.T@r
+            z=inv(chol(G+.5*np.eye(k)+.25*D.T@D),H)
             u,s,_=svd(z,full_matrices=False,check_finite=False)
             w=np.zeros(d);w[j]=1.
             for c,v in zip(u[:,:2].T,s[:2]):
                 if v<1e-10:continue
-                f=B@c;sd=float(f.std())
-                if sd>1e-7:out.append(("proj",mode,w.copy(),kn.copy(),c.copy(),float(f.mean()),sd))
+                if sparse:
+                    mu,sd=spline_normalization(G,c,len(r))
+                else:
+                    f=B@c;mu=float(f.mean());sd=float(f.std())
+                if sd>1e-7:out.append(("proj",mode,w.copy(),kn.copy(),c.copy(),mu,sd))
     return out
 
 
@@ -118,12 +142,16 @@ class ProfileMoments:
         self.gram=Z.T@Z
         self.rhs=Z.T@Y
         V=solve_triangular(L,self.cross,lower=True,check_finite=False)
+        self.V=V
         self.P=solve_triangular(L.T,V,lower=False,check_finite=False)
         self.S=chol(self.gram-V.T@V+eta*np.eye(Z.shape[1]))
         self.residual_rhs=self.rhs-self.cross.T@beta
         self.D=W-B@self.P
         self.beta=beta
         self.f=B@beta
+
+    def factor(self,L,q):
+        return np.block([[L,np.zeros((len(L),q))],[self.V[:,:q].T,self.S[:q,:q]]])
 
     def predict(self,q):
         gamma=inv(self.S[:q,:q],self.residual_rhs[:q])
@@ -173,16 +201,21 @@ def accept(base,new):
     return mean>guard,mean,guard
 
 
-def fit_multioutput_profile(X,Y,seed,mode):
+def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False):
     n,d=X.shape;k=Y.shape[1]
     if n<256 or n>100000 or d>64 or k>64 or n*(3*d+97)>20000000:
         return None,dict(multioutput_structure="not_applicable")
     t=time.process_time()
+    sparse=mode in ("fast","log")
     order=np.random.default_rng(seed+2092).permutation(n)
     cut=int(.8*n);a,b=order[:cut],order[cut:]
-    basis=ProfileBasis(seed);A,C=basis.compile(X[a],Y[a]);g=basis.grammar
-    D=g.coords(X[b]);B=matrix(D,g.active,g.eval);p=A.shape[1]
-    G,H,L,beta=moments(A,Y[a])
+    basis=ProfileBasis(seed)
+    if sparse:
+        A,C,G,H=basis.compile(X[a],Y[a],reuse_moments=True)
+        L=chol(G+np.diag(penalty(len(G))));beta=inv(L,H)
+    else:
+        A,C=basis.compile(X[a],Y[a]);G,H,L,beta=moments(A,Y[a])
+    g=basis.grammar;D=g.coords(X[b]);B=matrix(D,g.active,g.eval);p=A.shape[1]
     base=.5*np.sum((Y[b]-B@beta)**2,axis=1)
     ix=np.sort(np.random.default_rng(seed+2091).choice(len(a),min(768,len(a)),replace=False))
     V=tuple(z[ix] for z in C);P=A[ix]
@@ -193,8 +226,8 @@ def fit_multioutput_profile(X,Y,seed,mode):
     primitive=[("hinge",j,x) for j in range(d) for x in (.125,.25,.375,.625,.875)]
     primitive += [("quad",i,j) for i in range(d) for j in range(i,d)]
     primitive=[z for z in primitive if z not in active]
-    pairs=pair_scores(V,r)
-    pool=primitive+tensor_candidates(V,r,pairs[:8])
+    pairs=pair_scores(V,r,native=sparse)
+    pool=primitive+tensor_candidates(V,r,pairs[:8],sparse=sparse)
     history=[];chosen=None
     def evaluate(pool,limit,counts,name):
         if not pool:return
@@ -213,7 +246,7 @@ def fit_multioutput_profile(X,Y,seed,mode):
             if yes and (chosen is None or now.mean()<chosen[0]):
                 chosen=(float(now.mean()),recs[:q],BB,name,stats,q,AA)
     evaluate(pool,32,[32],"reference")
-    if mode=="adaptive" and chosen is not None:
+    if mode in ("adaptive","fast","log") and chosen is not None:
         _,recs,BB,_,stats,q,AA=chosen
         # Work on the remaining signal after the accepted exact quadratic fit.
         # Stage209 prefix stays fixed; only a new small block is searched.
@@ -223,9 +256,9 @@ def fit_multioutput_profile(X,Y,seed,mode):
         F=J[ix]
         residual=(Y[a][ix]-F@c)/scale
         gradient=F.T@residual-penalty(F.shape[1])[:,None]*(c/scale)
-        extra=univariate_candidates(V,residual)
-        ppairs=pair_scores(V,residual)
-        extra+=tensor_candidates(V,residual,ppairs[:4],(9,),rank=2)
+        extra=univariate_candidates(V,residual,sparse=sparse)
+        ppairs=pair_scores(V,residual,native=sparse)
+        extra+=tensor_candidates(V,residual,ppairs[:4],(9,),rank=2,sparse=sparse)
         if extra:
             Z=matrix(V,extra,g.eval)
             ids=schur_order(F,Z,residual,penalty(F.shape[1]),gradient,min(32,len(extra)))
@@ -236,7 +269,7 @@ def fit_multioutput_profile(X,Y,seed,mode):
                 # moments. No factorization for each candidate resolution.
                 G0=np.block([[G,stats.cross[:,:q]],[stats.cross[:,:q].T,stats.gram[:q,:q]]])
                 H0=np.vstack([H,stats.rhs[:q]])
-                L0=chol(G0+np.diag(penalty(len(G0))))
+                L0=stats.factor(L,q) if sparse else chol(G0+np.diag(penalty(len(G0))))
                 ref=.5*np.sum((Y[b]-K@c)**2,axis=1)
                 update=ProfileMoments(J,K,Y[a],U,W,L0,c)
                 best=None
@@ -249,9 +282,14 @@ def fit_multioutput_profile(X,Y,seed,mode):
                         best=(float(now.mean()),size)
                 if best is not None:
                     _,size=best
+                    g.active+=recs+selected[:size];basis.width_=len(g.active)
+                    if selection_only:
+                        diag=dict(multioutput_structure="accepted",history211=history,
+                                  inner_rows=len(a),validation_rows=len(b),
+                                  selected_structure="residual_resolution",extra_shapes=q+size)
+                        return (basis,None,diag),diag
                     G,H=update.full_moments(G0,H0,K,W,Y[b],size)
                     beta=inv(chol(G+np.diag(penalty(len(G)))),H)
-                    g.active+=recs+selected[:size];basis.width_=len(g.active)
                     beta=np.ascontiguousarray(beta)
                     gm=float(np.max(abs(G@beta-H+penalty(len(beta))[:,None]*beta)))
                     if np.isfinite(beta).all() and np.isfinite(gm) and gm<=1e-7+1e-9*np.max(abs(H)):
@@ -265,12 +303,21 @@ def fit_multioutput_profile(X,Y,seed,mode):
     diagnostics=dict(multioutput_structure="rejected",history211=history,
                      inner_rows=len(a),validation_rows=len(b))
     if chosen is None:
+        if selection_only:
+            return None,diagnostics
         # Stage209 fallback is the full-training reference dictionary.
-        A=basis.fit_transform(X,Y);G,H,L,beta=moments(A,Y)
+        if sparse:
+            A,C,G,H=basis.compile(X,Y,reuse_moments=True)
+            L=chol(G+np.diag(penalty(len(G))));beta=inv(L,H)
+        else:
+            A=basis.fit_transform(X,Y);G,H,L,beta=moments(A,Y)
         diagnostics.update(compile_cpu=time.process_time()-t)
     else:
         _,extra,BB,name,stats,q,_=chosen
         g.active+=extra;basis.width_=len(g.active)
+        if selection_only:
+            diagnostics.update(multioutput_structure="accepted",selected_structure=name,extra_shapes=len(extra))
+            return (basis,None,diagnostics),diagnostics
         # Reuse exact inner base/cross/new Gram and response moments.
         GG,HH=stats.full_moments(G,H,B,BB,Y[b],q)
         L=chol(GG+np.diag(penalty(len(GG))))
@@ -284,3 +331,39 @@ def fit_multioutput_profile(X,Y,seed,mode):
         return None,dict(multioutput_structure="numerical_fallback")
     diagnostics.update(solver="shared_profile_quadratic",converged=True,gradient_inf=gm)
     return (basis,beta,diagnostics),diagnostics
+
+
+def fit_logarithmic_multioutput(X,Y,seed,mode):
+    from .logarithmic_search import pilot_rows, uniform_pilot, final_moments
+    n,d=X.shape;k=Y.shape[1]
+    if n<256 or d>64 or k>64:
+        return None,dict(multioutput_structure="not_applicable")
+    t=time.process_time()
+    m=pilot_rows(n)
+    if m==n:
+        selected,diag=fit_multioutput_profile(X,Y,seed,"fast")
+        diag.update(search_rows=n,search_fraction=1.,logarithmic_pilot=False)
+        return selected,diag
+    ix=uniform_pilot(n,m,seed+2121)
+    Xp,Yp=X[ix],Y[ix]
+    if m>100000 or m*(3*d+97)>20000000:
+        return None,dict(multioutput_structure="not_applicable")
+    selected,diag=fit_multioutput_profile(Xp,Yp,seed,mode,selection_only=True)
+    if selected is None:
+        # Even a rejection keeps structure work within the same sampled
+        # budget. Compile the reference dictionary on the entire pilot,
+        # then solve its original ridge objective on ALL training rows.
+        # Unlike the exact path this can change the fallback dictionary.
+        basis=ProfileBasis(seed)
+        basis.fit_transform(Xp,Yp)
+        diag["sampled_reference_fallback"]=True
+    else:
+        basis,_,_=selected
+    search_cpu=time.process_time()-t
+    beta,gm,scale=final_moments(basis,X,Y)
+    if not np.isfinite(beta).all() or not np.isfinite(gm) or gm>1e-7+1e-9*scale:
+        return None,dict(multioutput_structure="numerical_fallback")
+    diag.update(search_rows=m,search_fraction=m/n,logarithmic_pilot=True,selection_cpu=search_cpu,
+                compile_cpu=time.process_time()-t,solver="shared_logarithmic_profile",
+                converged=True,gradient_inf=gm)
+    return (basis,beta,diag),diag

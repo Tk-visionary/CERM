@@ -522,3 +522,48 @@ accuracy under shift. All fitted functions use existing root
 recipes; no new portable instructions. Check the final original
 ridge normal-equation residual using accumulated statistics;
 fallback to the reference route if the numerical check fails.
+
+
+## Sparse moments and logarithmic structure pilots (Stage212)
+
+A piecewise-linear spline has two active knots per row; a tensor
+product of two such splines has four active knots. Accumulate only
+the corresponding 2x2 or 4x4 Gram contributions and response
+cross-products in the optional fused C++ kernel. The dense reference
+fallback uses the same spline basis and objective. Since the
+unclipped spline basis B partitions unity, B^T 1 = (B^T B) 1.
+The mean of B c is therefore available from its Gram alone, and
+the centered variance is (c-mu 1)^T (B^T B) (c-mu 1)/n.
+No dense lattice or prediction array is needed for these statistics.
+The grouped-pair kernel shares bin indices across all outputs.
+The initial primitive dictionary Gram is extended by cross/new
+blocks instead of recomputing it after screening; the accepted
+Schur factor is reused as the leading block in the next refinement.
+These are objective-preserving arithmetic changes, subject to
+floating-point differences in selection ties.
+
+The separate log mode uses a deterministic Floyd uniform sample
+without replacement of m = ceil(32 log2(n)^2) rows (bounded by n,
+minimum 1024 where feasible). When m >= .35 n, use the exact
+full-row search instead. The sampled search and its inner holdout
+are restricted to the sampled rows; a rejected enrichment compiles
+the reference dictionary on that sample, not the full dataset.
+Both accepted and rejected sampled dictionaries receive an exact
+all-row quadratic ridge fit using 4096-row design blocks and a
+normal-equation residual certificate. Model accuracy can change.
+
+For fixed adapted dimension d, outputs K and candidate/active
+basis caps, the dominant sample-dependent algebra of structure
+selection is O(m); quantiles/sorting and Floyd index sorting may
+cost O(m log m), i.e. O(log^2(n) log log(n)) in the sampled
+regime. This is a conditional structure-search bound, not an
+end-to-end polylogarithmic learning bound: input adaptation and
+the exact full-data fit read all rows. The final Gram/response
+accumulation costs O(n(p^2+pK)) for p active columns (plus basis
+evaluation), with O(p^2+pK+4096p) design/statistics workspace
+excluding the input, adapted data and coordinate/target blocks.
+The nonuniform-weight reference path, fallback after a failed
+numerical certificate, and supervised wide-feature preprocessing
+do not have the same sampled structure-search guarantee.
+Grouped or temporal validation is still not supported. There is
+no claimed uniform generalization guarantee from m=O(log^2 n).

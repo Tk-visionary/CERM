@@ -214,3 +214,53 @@ extern "C" void fold_moments(const int32_t* bins,const double* r,
         }
     }
 }
+
+// Stage212: sparse local spline sufficient statistics. Every row has
+// exactly two (univariate) or four (tensor) nonzero basis coefficients.
+extern "C" void spline_moments212(const double* t, const double* u,
+    const double* r, int n, int k, int outputs, int tensor,
+    double* G, double* H) {
+    const int p=tensor?k*k:k;
+    for(int i=0;i<n;++i) {
+        const double z=std::min(1.,std::max(0.,t[i]))*(k-1);
+        const int a=std::min(static_cast<int>(z),k-2);
+        const double s=z-a;
+        int ix[4]={a,a+1,0,0};
+        double w[4]={1.-s,s,0.,0.};
+        int m=2;
+        if(tensor) {
+            const double v=std::min(1.,std::max(0.,u[i]))*(k-1);
+            const int b=std::min(static_cast<int>(v),k-2);
+            const double h=v-b;
+            const int j=a*k+b;
+            ix[0]=j;ix[1]=j+1;ix[2]=j+k;ix[3]=j+k+1;
+            w[0]=(1.-s)*(1.-h);w[1]=(1.-s)*h;
+            w[2]=s*(1.-h);w[3]=s*h;m=4;
+        }
+        for(int j=0;j<m;++j) {
+            for(int l=0;l<m;++l) G[ix[j]*p+ix[l]]+=w[j]*w[l];
+            for(int o=0;o<outputs;++o) H[ix[j]*outputs+o]+=w[j]*r[i*outputs+o];
+        }
+    }
+}
+
+extern "C" void multi_pair_scores212(const int32_t* bins,const double* r,
+    const int32_t* pairs,int n,int d,int outputs,int count,double* score) {
+    std::vector<double> sums(25*outputs);
+    for(int l=0;l<count;++l) {
+        std::fill(sums.begin(),sums.end(),0.);
+        double mass[25]={};
+        const int a=pairs[2*l],b=pairs[2*l+1];
+        for(int i=0;i<n;++i) {
+            const int cell=5*bins[i*d+a]+bins[i*d+b];
+            mass[cell]+=1.;
+            for(int o=0;o<outputs;++o) sums[cell*outputs+o]+=r[i*outputs+o];
+        }
+        double total=0.;
+        for(int j=0;j<25;++j) for(int o=0;o<outputs;++o) {
+            const double x=sums[j*outputs+o];
+            total+=x*x/(mass[j]+.5);
+        }
+        score[l]=total;
+    }
+}

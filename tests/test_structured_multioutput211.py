@@ -13,6 +13,11 @@ from cerm._internal.structured.guarded_basis import conditional_order
 from cerm._internal.structured.growth import Recipes
 
 
+@pytest.fixture(autouse=True)
+def isolate_stage211(monkeypatch):
+    monkeypatch.setenv("CERM_MULTIOUTPUT_212","off")
+
+
 @pytest.mark.parametrize("outputs",[2,7,32])
 def test_profile_moments_exact_nested_and_full_refit(outputs):
     rng=np.random.default_rng(21151)
