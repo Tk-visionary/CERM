@@ -41,7 +41,6 @@ class InputAdapter:
         self.identity = False
         self.specs = []
         parts = []
-        width = 0
         for j in range(X.shape[1]):
             z = X[:,j]
             iscat = mask is not None and mask[j]
@@ -63,9 +62,6 @@ class InputAdapter:
                 order = np.argsort(-counts,kind="stable")[:self.max_categories]
                 chosen = list(np.asarray(levels,dtype=object)[order])
                 self.specs.append(("category",chosen))
-                width += len(chosen)+2
-                if width>64:
-                    raise ValueError("Structured adaptive estimators currently support at most 64 adapted features")
                 parts.append(self._cat(z,chosen))
             else:
                 if np.isinf(v).any():
@@ -74,9 +70,6 @@ class InputAdapter:
                 med = float(np.median(v[~missing])) if (~missing).any() else 0.
                 flag = bool(missing.any())
                 self.specs.append(("numeric",med,flag))
-                width += 1+int(flag)
-                if width>64:
-                    raise ValueError("Structured adaptive estimators currently support at most 64 adapted features")
                 parts.append(self._num(v,med,flag))
         a = np.column_stack(parts)
         self.width = a.shape[1]

@@ -10,8 +10,28 @@ The adapter passes finite numeric input through unchanged. It learns
 training medians for missing numeric entries and an indicator when
 missingness was observed. A categorical column has at most 16
 frequency-ranked levels plus other and missing states. No target encoding
-or inference-time fitting is used. The resulting design is limited to
-64 input features; missing/category expansion is counted in that limit.
+or inference-time fitting is used.
+
+For more than 64 adapted features, Stage201 screens every column on
+a training pilot of at most 1024 rows. It uses blocked standardized
+linear, absolute-value and sign-feature moments against standardized
+targets (at most 16 output sketch columns). Keep at most 48 direct axes,
+with a smaller budget at small n. Up to four ridge residual projections
+from omitted axes may be added after a pilot holdout improvement check.
+The projection gate is heuristic: marginal selection and target
+standardization have already used the pilot labels. The downstream
+structure-selection holdout is not independent of the preceding
+supervised screen. Outer evaluation must keep its test rows separate.
+
+The original-dimensional screen costs O(m d K) moment operations
+plus O(d log d) ordering for fixed K <= 16 and pilot m <= 1024.
+The optional residual ridge uses bounded LSQR iterations and does
+not form a d-by-d Gram. Skip it if the dense omitted pilot would
+exceed eight million entries. Inference uses all adapted columns for
+accepted projections, in bounded row blocks. The dense input adapter
+still requires O(n d) storage/work at minimum. Neither exhaustive
+original-dimensional interaction search nor lossless reduction is
+claimed. Tables of width at most 64 preserve their previous path.
 
 ## Scalar squared regression: Stage182
 
@@ -87,3 +107,38 @@ and search/iteration budget it avoids pairwise donor search. Active
 Gram construction and factorization still scale with width. Neither
 a uniform polylogarithmic bound in dimension/width nor universal
 generalization improvement is established. See [benchmarks](benchmarking.md).
+
+
+## Conditional residual distribution and intervals (Stage201)
+
+For a fitted scalar regression model, use independent held-out calibration
+observations. Split them randomly into reference and conformal subsets.
+The reference subset selects at most one conditioning axis from the
+point prediction and all adapted features (including axes discarded by
+wide point-model screening). Signed residuals and log absolute residuals
+score quantile-cut strata. At most 1024 reference rows screen axes;
+the full reference subset estimates residual distributions. Require at
+least 12 observations in each selected stratum, penalize extra strata
+and axis search, and fall back to a global empirical distribution when
+the signal is insufficient.
+
+For group g, mix the global and group empirical signed-residual CDFs
+with local weight n_g/(n_g+16). This yields a monotone, normalized
+discrete CDF; inverse quantiles use its exact empirical support. Add the
+point prediction to residual quantiles. For log-link models, clip
+response-scale draws/quantiles/intervals at zero; residual survival
+itself remains on the signed residual scale.
+
+For coverage c, take reference-distribution quantiles at (1-c)/2
+and (1+c)/2 as group-specific base bounds L_g,U_g. Let s_g be a
+positive reference scale (floored interquartile range). On the separate
+conformal rows, compute max(L_g-r, r-U_g, 0)/s_g. With m conformal rows,
+inflate both bounds by s_g times the ceil((m+1)c)-th smallest score.
+Use an infinite correction when the requested rank exceeds m.
+Under exchangeability of conformal and test observations, conditional
+on point-model training and reference data, the rank argument gives
+at least c marginal coverage for each fixed requested coverage.
+It is not a guarantee of conditional coverage, a confidence interval
+for the mean, or a guarantee that the empirical CDF is calibrated.
+Do not tune the point model or select calibration choices on these
+same conformal/test outcomes.

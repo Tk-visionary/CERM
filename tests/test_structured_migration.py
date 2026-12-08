@@ -146,8 +146,9 @@ def test_inference_missing_after_finite_fit_and_category_budget():
     v=X[:5].copy();v[0,0]=np.nan
     z=v.copy();z[0,0]=np.median(X[:,0])
     np.testing.assert_array_equal(m.predict(v),m.predict(z))
-    with pytest.raises(ValueError,match="64 adapted features"):
-        R().fit(pd.DataFrame({str(j):[str(i) for i in range(len(X))] for j in range(5)}),f)
+    wide = R().fit(pd.DataFrame({str(j):[str(i) for i in range(len(X))] for j in range(5)}),f)
+    assert wide.fit_diagnostics_["adapted_features"] == 90
+    assert wide.fit_diagnostics_["active_features"] <= 64
     df=pd.DataFrame(np.ones((len(X),2)),columns=["x","x"])
     with pytest.raises(ValueError,match="Duplicate"):
         C().fit(df,f>0)

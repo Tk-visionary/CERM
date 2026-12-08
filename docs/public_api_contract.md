@@ -46,10 +46,16 @@ CERMRegressor(*, random_state=0, loss='squared', huber_delta=1.0, quantile=0.5, 
 
 | Member | Kind | Contract |
 |---|---|---|
+| `calibrate_distribution(X, y, *, conditional=True, calibration_fraction=0.5)` | method | Fit empirical residual strata and split-conformal scores on independent held-out data. |
 | `fit(X, y, sample_weight=None)` | method | Fit representation and coefficients; optional nonnegative sample weights. |
 | `get_metadata_routing()` | method | Return sklearn metadata-routing configuration. |
 | `get_params(deep=True)` | method | Return cloneable constructor configuration. |
 | `predict(X)` | method | Return fitted task predictions. |
+| `predict_distribution(X, thresholds)` | method | Return response-scale predictive CDF. |
+| `predict_interval(X, coverage=0.9)` | method | Return marginal split-conformal prediction bounds. |
+| `predict_quantiles(X, quantiles=(0.1, 0.5, 0.9))` | method | Return empirical conditional response quantiles. |
+| `predict_residual_cdf(X, thresholds=None)` | method | Return signed residual CDF on the fitted or specified grid. |
+| `predict_survival(X, thresholds=None)` | method | Return signed residual survival, not censored survival. |
 | `score(X, y, sample_weight=None)` | method | Evaluate task score; see the API reference. |
 | `set_params(**params)` | method | Update constructor configuration; refit before prediction. |
 
@@ -83,10 +89,16 @@ CERMStructuredRegressor(*, random_state=0, loss='squared', huber_delta=1.0, quan
 
 | Member | Kind | Contract |
 |---|---|---|
+| `calibrate_distribution(X, y, *, conditional=True, calibration_fraction=0.5)` | method | Fit empirical residual strata and split-conformal scores on independent held-out data. |
 | `fit(X, y, sample_weight=None)` | method | Fit representation and coefficients; optional nonnegative sample weights. |
 | `get_metadata_routing()` | method | Return sklearn metadata-routing configuration. |
 | `get_params(deep=True)` | method | Return cloneable constructor configuration. |
 | `predict(X)` | method | Return fitted task predictions. |
+| `predict_distribution(X, thresholds)` | method | Return response-scale predictive CDF. |
+| `predict_interval(X, coverage=0.9)` | method | Return marginal split-conformal prediction bounds. |
+| `predict_quantiles(X, quantiles=(0.1, 0.5, 0.9))` | method | Return empirical conditional response quantiles. |
+| `predict_residual_cdf(X, thresholds=None)` | method | Return signed residual CDF on the fitted or specified grid. |
+| `predict_survival(X, thresholds=None)` | method | Return signed residual survival, not censored survival. |
 | `score(X, y, sample_weight=None)` | method | Evaluate task score; see the API reference. |
 | `set_params(**params)` | method | Update constructor configuration; refit before prediction. |
 

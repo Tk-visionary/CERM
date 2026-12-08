@@ -3,11 +3,13 @@
 CERM is alpha research software. Its fitted predictions and private
 state may change across releases; use held-out evaluation.
 
-- Dense tabular input only. Minimum 20 effective training rows and
-  maximum 64 adapted features, including categorical and missing
-  indicators. Binary optimized training needs two samples per class.
-  High-dimensional data, embeddings, sparse matrices and advanced
-  categorical policies are not yet migrated.
+- Dense tabular input only. Minimum 20 effective training rows.
+  Binary optimized training needs two samples per class. Wide tables
+  screen all adapted columns but keep at most 48 direct axes and
+  four residual projections; purely interaction-only or distributed
+  nonlinear signals can be missed. The representation is lossy;
+  large dense input still costs memory. Sparse matrices, embedding
+  columns and advanced categorical policies are not yet migrated.
 - Numeric missing values use training medians. Categorical columns
   retain at most 16 levels each, with other/missing states. These are
   basic reference adapters, not the former supervised typed adapter.
@@ -17,7 +19,12 @@ state may change across releases; use held-out evaluation.
   row-replication equivalence are not claimed.
 - Additional loss/vector paths use bounded fixed dictionaries;
   loss-aware adaptive growth and solver acceleration remain research.
-- Offsets/exposure, conditional residual survival, portable exports,
+- Conditional residual distributions use a simple one-axis empirical
+  partition. Calibration must use independent held-out observations,
+  not training residuals. Scalar predictions only, unweighted calibration,
+  marginal exchangeability-based coverage only. Very high coverage
+  can produce infinite bounds; this is not censored survival analysis.
+- Offsets/exposure, portable exports,
   native prediction compilation, advanced historical tuning and
   detailed legacy inspection are not supported by the new defaults.
   Use the explicit [legacy namespace](legacy.md) when needed.

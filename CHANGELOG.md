@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Support wide dense inputs through bounded supervised marginal screening
+  and optional omitted-feature residual projections; preserve the <=64
+  adapted-feature path.
+- Add scalar held-out residual calibration, conditional empirical CDF,
+  residual survival, quantiles and split-conformal prediction intervals.
+
 - Make the structured engine the default CERMRegressor and CERMClassifier.
   The former default classes retain their original module identity under
   cerm.legacy; advanced historical keywords require the explicit legacy import.

@@ -17,11 +17,6 @@ def _check_seed(seed):
     return int(seed)
 
 
-def _check_width(X):
-    if X.shape[1] > 64:
-        raise ValueError("Structured adaptive estimators currently support at most 64 adapted features")
-
-
 def _fit_input(estimator, X, y, sample_weight, *, regression=False):
     mask = categorical_mask(X)
     X, y = validate_data(
@@ -40,11 +35,18 @@ def _fit_input(estimator, X, y, sample_weight, *, regression=False):
             w=None
     adapter = InputAdapter()
     A = adapter.fit_transform(X,mask)
-    _check_width(A)
+    adapter.reducer = None
+    if A.shape[1]>64:
+        from ._internal.structured.highdim import WideReducer, representation_target
+        T = representation_target(y,regression,getattr(estimator,"loss",None))
+        with threadpool_limits(limits=1):
+            adapter.reducer = WideReducer(_check_seed(estimator.random_state)).fit(A,T,w)
+            A = adapter.reducer.transform(A)
+    adapter.model_width = A.shape[1]
     return A,y,w,adapter,original
 
 
-def _predict_input(estimator, X):
+def _predict_input(estimator, X, *, return_full=False):
     categorical_mask(X)  # also reject duplicate DataFrame columns
     X = validate_data(estimator,X,reset=False,dtype=None,ensure_all_finite=False)
     adapter = getattr(estimator,"_input_adapter_",None)
@@ -53,8 +55,21 @@ def _predict_input(estimator, X):
         A = np.asarray(X,dtype=float)
         if not np.isfinite(A).all():
             raise ValueError("Legacy structured models require finite numeric input")
-        return A
-    return adapter.transform(X)
+        return (A,A) if return_full else A
+    A = adapter.transform(X)
+    reducer = getattr(adapter,"reducer",None)
+    if reducer is not None:
+        with threadpool_limits(limits=1):
+            reduced = reducer.transform(A)
+        return (reduced,A) if return_full else reduced
+    return (A,A) if return_full else A
+
+
+def _input_diagnostics(estimator, adapter):
+    estimator.fit_diagnostics_["adapted_features"] = adapter.width
+    estimator.fit_diagnostics_["active_features"] = adapter.model_width
+    if adapter.reducer is not None:
+        estimator.fit_diagnostics_["wide_screen"] = adapter.reducer.diagnostics()
 
 
 class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
@@ -65,8 +80,9 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
     structured Recipes basis with a reference coefficient optimizer. These
     additional paths prioritize correctness and are not performance-tuned.
 
-    Supports dense numeric and scalar categorical inputs, up to 64 adapted
-    features, at least 20 effective training rows. Missing numeric entries
+    Supports dense numeric and scalar categorical inputs, at least 20
+    effective training rows. Wide adapted tables use bounded supervised
+    feature screening and optional residual projections. Missing numeric entries
     are imputed from training data. Nonuniform sample weights use the shared
     reference head. No offsets, exposures, embedding inputs or portable export. Trusted pickle/joblib persistence only.
 
@@ -113,6 +129,8 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
     def fit(self, X, y, sample_weight=None):
         """Compile the selected representation and refit its coefficients."""
         seed = _check_seed(self.random_state)
+        for name in ("_residual_distribution_","residual_thresholds_","distribution_diagnostics_","_distribution_nonnegative_"):
+            self.__dict__.pop(name,None)
         X,y,w,adapter,_ = _fit_input(self,X,y,sample_weight,regression=True)
         y = np.asarray(y, dtype=np.float64).copy()
         if not np.isfinite(y).all():
@@ -127,7 +145,7 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
         if self.loss != "squared" or y.ndim == 2 or w is not None:
             result = self._fit_reference(X, y, seed, w)
             self._input_adapter_ = adapter
-            self.fit_diagnostics_["adapted_features"] = adapter.width
+            _input_diagnostics(self, adapter)
             return result
         self._quantiles_ = None
         from ._internal.structured.model179 import Model
@@ -156,6 +174,7 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
             "selected_residual_views": 0 if engine is None else len(engine.recipe),
             "timing": {} if engine is None else dict(engine.timing),
         }
+        _input_diagnostics(self, adapter)
         return self
 
     def _fit_reference(self, X, y, seed, w=None):
@@ -212,11 +231,90 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
     def predict(self, X):
         """Evaluate the fitted function without any coefficient refitting."""
         check_is_fitted(self, "_engine_")
-        X = _predict_input(self,X)
+        return self._predict_adapted(_predict_input(self,X))
+
+    def _predict_adapted(self, A):
         if self._engine_ is None:
-            return np.full(len(X), self._constant_)
+            return np.full(len(A), self._constant_)
         with threadpool_limits(limits=1):
-            return self._engine_.predict(X)
+            return self._engine_.predict(A)
+
+    def calibrate_distribution(self, X, y, *, conditional=True, calibration_fraction=0.5):
+        """Learn signed residual CDFs and calibrate prediction intervals.
+
+        X,y must be held-out observations, independent of point-model
+        training and any earlier model selection. This method does not
+        refit the point predictor. At least 20 rows must fall in each
+        of the reference and conformal partitions (40 rows by default).
+        Only scalar regression predictions are supported. Calibration
+        is unweighted; split-conformal coverage is marginal under
+        exchangeability, not a conditional coverage guarantee.
+        """
+        check_is_fitted(self, "_engine_")
+        from ._internal.structured.residual_distribution import ResidualDistribution
+        A,full = _predict_input(self,X,return_full=True)
+        f = np.asarray(self._predict_adapted(A),dtype=float)
+        y = np.asarray(y,dtype=float)
+        if y.ndim==2 and y.shape[1]==1:
+            y = y[:,0]
+        if f.ndim!=1 or y.shape!=f.shape or not np.isfinite(y).all():
+            raise ValueError("Distribution calibration requires finite scalar regression targets")
+        positive = self.fit_diagnostics_["loss"] in ("poisson","gamma","tweedie")
+        if positive and np.any(y<0):
+            raise ValueError("Log-link calibration requires nonnegative targets")
+        with threadpool_limits(limits=1):
+            dist = ResidualDistribution(_check_seed(self.random_state),conditional,
+                                        calibration_fraction).fit(full,f,y)
+        self._residual_distribution_ = dist
+        self.residual_thresholds_ = dist.thresholds.copy()
+        self.distribution_diagnostics_ = dict(dist.diagnostics)
+        self._distribution_nonnegative_ = positive
+        return self
+
+    def _distribution_inputs(self, X):
+        check_is_fitted(self, "_residual_distribution_")
+        A,full = _predict_input(self,X,return_full=True)
+        f = self._predict_adapted(A)
+        dist = self._residual_distribution_
+        return dist,dist.group_ids(full,f),f
+
+    def predict_residual_cdf(self, X, thresholds=None):
+        """P(Y-predict(X) <= threshold | X), empirical signed residual CDF."""
+        from ._internal.structured.residual_distribution import _levels
+        dist,g,_ = self._distribution_inputs(X)
+        t = self.residual_thresholds_ if thresholds is None else _levels(thresholds,"thresholds")
+        return dist.cdf(g,t)
+
+    def predict_survival(self, X, thresholds=None):
+        """P(Y-predict(X) > threshold | X) on fitted or specified residual grid."""
+        return 1.-self.predict_residual_cdf(X,thresholds)
+
+    def predict_distribution(self, X, thresholds):
+        """Conditional predictive CDF P(Y <= threshold | X) on a response grid."""
+        from ._internal.structured.residual_distribution import _levels
+        dist,g,f = self._distribution_inputs(X)
+        t = _levels(thresholds,"thresholds")
+        out = dist.cdf(g,t[None,:]-f[:,None])
+        if self._distribution_nonnegative_:
+            out[:,t<0] = 0.
+        return out
+
+    def predict_quantiles(self, X, quantiles=(0.1,0.5,0.9)):
+        """Empirical conditional response quantiles, in the requested order."""
+        dist,g,f = self._distribution_inputs(X)
+        p = f[:,None]+dist.quantiles(g,quantiles)
+        return np.maximum(p,0.) if self._distribution_nonnegative_ else p
+
+    def predict_interval(self, X, coverage=0.9):
+        """Split-conformal marginal prediction intervals, shape (n,2).
+
+        A requested coverage above m/(m+1) yields unbounded endpoints
+        for m conformal rows (nonnegative targets retain a zero lower
+        endpoint). This is not a confidence interval for the mean.
+        """
+        dist,g,f = self._distribution_inputs(X)
+        p = f[:,None]+dist.interval(g,coverage)
+        return np.maximum(p,0.) if self._distribution_nonnegative_ else p
 
     def score(self, X, y, sample_weight=None):
         """R2, or negative mean pinball loss for multi-quantile regression."""
@@ -240,8 +338,8 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
     The binary strategy option does not change the vector reference route.
     Those new routes are functional prototypes, not optimized equivalents.
 
-    Dense numeric/categorical X, up to 64 adapted features, at least 20
-    effective training rows. Binary needs
+    Dense numeric/categorical X, at least 20 effective training rows.
+    Wide adapted tables use bounded supervised screening. Binary needs
     at least two observations per class. Multilabel accepts a dense
     two-dimensional 0/1 indicator matrix, including constant labels.
     Nonuniform weights use the shared reference head. Missing values and
@@ -287,7 +385,7 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
                 raise ValueError("Expected dense 0/1 multilabel indicators")
             result = self._fit_vector(X, y.astype(float), np.arange(y.shape[1]), seed, "multilabel", w)
             self._input_adapter_ = adapter
-            self.fit_diagnostics_["adapted_features"] = adapter.width
+            _input_diagnostics(self, adapter)
             return result
         if kind not in ("binary", "multiclass"):
             raise ValueError("Expected binary or multiclass labels")
@@ -301,13 +399,13 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
             target[np.arange(len(y)), np.searchsorted(classes,y)] = 1.
             result = self._fit_vector(X, target, classes, seed, "multiclass", w)
             self._input_adapter_ = adapter
-            self.fit_diagnostics_["adapted_features"] = adapter.width
+            _input_diagnostics(self, adapter)
             return result
         target = (y == classes[1]).astype(float)
         if w is not None:
             result = self._fit_vector(X, target, classes, seed, "binary_reference", w)
             self._input_adapter_ = adapter
-            self.fit_diagnostics_["adapted_features"] = adapter.width
+            _input_diagnostics(self, adapter)
             return result
         if min(target.sum(), len(target) - target.sum()) < 2:
             raise ValueError("Each class needs at least two training observations")
@@ -336,6 +434,7 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
                 len(engine.hrecs) if self.strategy == "histogram" else len(engine.extra)
             ),
         }
+        _input_diagnostics(self, adapter)
         return self
 
     def _fit_vector(self, X, target, classes, seed, task, w=None):

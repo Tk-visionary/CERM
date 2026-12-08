@@ -40,3 +40,12 @@ selection. The default regression and classification use the newer
 structured paths; older finite-state tuning or export options are only
 in [cerm.legacy](legacy.md). Model files may contain training data,
 particularly the regression residual correction. Load only trusted files.
+
+
+For conditional residual quantiles and prediction intervals, fit a scalar
+regression model on proper training data, then calibrate on a separate
+held-out sample. Keep the final test data separate from both. Call
+`model.calibrate_distribution(X_cal, y_cal)` followed by
+`model.predict_interval(X_test, coverage=0.9)`. The default calibration
+requires at least 40 held-out rows and uses split conformal marginal coverage
+under exchangeability. See [API reference](api_reference.md).
