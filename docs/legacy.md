@@ -19,8 +19,8 @@ legacy_classifier = LegacyClassifier(preset="balanced", max_features=6)
 This is an intentional alpha API migration. Basic fit/predict usage is
 unchanged, but historical advanced keyword arguments are not accepted
 by the new defaults. Move the import to cerm.legacy for old configuration,
-sample weighting semantics, typed/embedding policies, survival
-predictions, portable program export, native deployment, or legacy
+sample weighting semantics, typed/embedding policies, historical
+residual survival heads, portable program export, native deployment, or legacy
 inspection/search utilities. The historical Python module paths are
 retained for old pickle/joblib loading when dependencies are compatible.
 Loading untrusted files remains unsafe.
@@ -32,10 +32,11 @@ lazily during migration. They are not part of the primary __all__ / star
 import surface. They still use their original engines. New generalized
 and multi-output workflows should use the two primary classes.
 
-The legacy engine is retained temporarily because conditional residual
-distributions, offsets/exposure, high-dimensional/embedding policies,
-portable/native deployment and advanced compatibility are not fully
-migrated. Routine users no longer import or initialize these modules.
+The legacy engine is retained temporarily because offsets/exposure,
+embedding policies, portable/native deployment and advanced compatibility
+are not fully migrated. The new defaults now accept wide dense tables
+and support independent held-out scalar residual distribution calibration;
+these are different algorithms from the historical ones. Routine users no longer import or initialize these modules.
 
 Historical full documentation and examples are preserved in the
 immutable [Stage199 repository snapshot](https://github.com/Tk-visionary/CERM/tree/db0b5ca317f3b2d121b8c7f50805c7ef7bbf9397/docs).

@@ -25,7 +25,10 @@ Multiclass uses class labels; multilabel uses dense 0/1 matrices, including
 constant label columns. Nonuniform weights are supported by the shared
 reference compiler for all rows/tasks, not the optimized scalar routes.
 
-All paths need at least 20 effective training rows and at most 64 adapted
-features. Input adaptation supports numeric missingness and scalar
-categories. See [limitations](limitations.md) for unsupported features
+All paths need at least 20 effective training rows. Input adaptation
+supports numeric missingness and scalar categories. More than 64 adapted
+features selects a bounded supervised screening/projection path across all
+11 tasks. Scalar regression additionally supports conditional signed-residual
+distributions and marginal prediction intervals after independent
+held-out calibration (unweighted calibration, at least 40 rows by default). See [limitations](limitations.md) for unsupported features
 and [migration](legacy.md) for legacy-only support.

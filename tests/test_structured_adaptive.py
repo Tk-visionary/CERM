@@ -80,8 +80,6 @@ def test_numeric_schema_and_degenerate_targets():
             cls(random_state=-1).fit(X, target)
         with pytest.raises(ValueError):
             cls().fit(X[:10], target[:10])
-        with pytest.raises(ValueError):
-            cls().fit(np.ones((len(X), 65)), target)
         bad = X.copy()
         bad[0, 0] = np.inf
         with pytest.raises(ValueError):

@@ -24,6 +24,26 @@ predict(X) returns one-dimensional predictions for scalar regression,
 or a matrix for multiple outputs/quantiles. score returns R2 except for
 multi-quantile, which uses negative mean pinball loss.
 
+For scalar predictions, fit the point model first and then call
+calibrate_distribution(X_cal,y_cal,conditional=True,calibration_fraction=0.5)
+on independent held-out data. Both internal partitions need at least 20 rows.
+This leaves point predictions unchanged. The fitted distribution methods are:
+
+| Method | Return |
+| --- | --- |
+| predict_residual_cdf(X, thresholds=None) | Signed residual CDF, shape (n, grid size). |
+| predict_survival(X, thresholds=None) | One minus signed residual CDF (not censored survival). |
+| predict_distribution(X, thresholds) | Response CDF at specified finite thresholds. |
+| predict_quantiles(X, quantiles=(0.1,0.5,0.9)) | Response quantiles, shape (n, number of levels), in requested order. |
+| predict_interval(X, coverage=0.9) | Split-conformal marginal prediction intervals, shape (n,2). |
+
+residual_thresholds_ stores the default residual grid and
+distribution_diagnostics_ reports reference/conformal sizes, chosen
+conditioning axis (-2 global, -1 point prediction, otherwise adapted
+column index), and group sizes. Refit invalidates calibration. For very
+high requested coverage the interval can be unbounded. See
+[architecture](architecture.md) for the statistical assumptions.
+
 ## CERMClassifier
 
 <!-- CERM-PARAMETERS:CERMClassifier:START -->
@@ -45,7 +65,9 @@ score returns accuracy (subset accuracy for multilabel).
 
 n_features_in_ and, for named DataFrame inputs, feature_names_in_ describe
 the raw input. fit_diagnostics_ reports the selected engine, loss,
-coefficient solver, adapted width and available convergence diagnostics.
+coefficient solver, adapted/active widths and available convergence diagnostics.
+Wide input uses wide_screen diagnostics (selected adapted-column indices,
+projection count, pilot size and gains).
 Nonuniform weights and vector losses use the reference compiler.
 Both estimators support sklearn clone/get_params/set_params, trusted
 pickle/joblib persistence and metadata routing where sklearn exposes it.
