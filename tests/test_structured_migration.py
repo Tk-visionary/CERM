@@ -153,22 +153,27 @@ def test_inference_missing_after_finite_fit_and_category_budget():
     with pytest.raises(ValueError,match="Duplicate"):
         C().fit(df,f>0)
 
-def test_primary_default_names_and_lazy_legacy_imports():
+def test_primary_default_names_and_removed_legacy_imports():
     import cerm
+    import importlib.util
     import subprocess
     import sys
     from sklearn.base import clone
     from cerm import CERMRegressor, CERMClassifier
-    from cerm.legacy import CERMRegressor as OldR, CERMClassifier as OldC
-    from cerm import CERMFusedRegressor
     assert issubclass(CERMRegressor,R) and issubclass(CERMClassifier,C)
-    assert issubclass(OldR,CERMFusedRegressor)
-    assert OldC.__module__=="cerm.estimator"
-    assert OldR.__module__=="cerm.default_regression"
-    assert OldR is not CERMRegressor and OldC is not CERMClassifier
+    for name in ("CERMFusedRegressor","CERMGeneralizedRegressor","CERMRidgeRegressor",
+                 "CERMMultiOutputRegressor","CERMMultiLabelClassifier","CERMAdaptiveRegressor",
+                 "CERMSearchCV","CERMConfig","verify_export"):
+        assert name not in dir(cerm)
+        with pytest.raises(AttributeError):
+            getattr(cerm,name)
+    for name in ("legacy","estimator","fused_regression","adaptive_regression",
+                 "generalized_regression","_compat","_internal.perturbation",
+                 "_internal.cerm_training_core_runtime"):
+        assert importlib.util.find_spec("cerm."+name) is None
     assert set(cerm.__all__)=={"__version__","show_versions","CERMRegressor","CERMClassifier","CERMStructuredRegressor","CERMAdaptiveClassifier","load_portable"}
     subprocess.run([sys.executable,"-c",
-        "import sys,cerm; assert 'cerm.estimator' not in sys.modules; assert 'cerm.fused_regression' not in sys.modules"],check=True)
+        "import sys,cerm; assert 'cerm.structured' not in sys.modules; assert 'sklearn' not in sys.modules"],check=True)
     _,X,f=data()
     for m,y in [(CERMRegressor(),f),(CERMRegressor(loss="poisson"),np.exp(f)),
                 (CERMClassifier(),f>0),(CERMClassifier(),np.digitize(f,[-.4,.4])),

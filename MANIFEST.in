@@ -12,10 +12,10 @@ include CITATION.cff
 include mkdocs.yml
 recursive-include docs *.md
 recursive-include examples *.py
-recursive-include src/cerm/_internal/native *.cpp
 prune .github
 prune tests
 prune scripts
+include scripts/build_portable_runtime.py
 prune benchmarks
 prune undr
 prune dist
@@ -24,7 +24,6 @@ global-exclude *.py[cod]
 global-exclude __pycache__
 global-exclude .DS_Store
 
-recursive-include src/cerm/_internal/perturbation *.c
 
 recursive-include src/cerm/_internal/structured *.c
 

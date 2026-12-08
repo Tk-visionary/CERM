@@ -37,8 +37,8 @@ with the fitted model. Both estimators accept nonnegative sample weights.
 
 Use sklearn pipelines or GridSearchCV for preprocessing and hyperparameter
 selection. The default regression and classification use the newer
-structured paths; older finite-state tuning or export options are only
-in [cerm.legacy](legacy.md). Model files may contain training data,
+structured paths; historical finite-state tuning or export options are
+no longer supported. Model files may contain training data,
 particularly the regression residual correction. Load only trusted files.
 
 

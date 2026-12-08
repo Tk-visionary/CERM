@@ -9,7 +9,7 @@ state may change across releases; use held-out evaluation.
   four residual projections; purely interaction-only or distributed
   nonlinear signals can be missed. The representation is lossy;
   large dense input still costs memory. Sparse matrices, embedding
-  columns and advanced categorical policies are not yet migrated.
+  columns and advanced categorical policies are not supported.
 - Numeric missing values use training medians. Categorical columns
   retain at most 16 levels each, with other/missing states. These are
   basic reference adapters, not the former supervised typed adapter.
@@ -36,7 +36,7 @@ state may change across releases; use held-out evaluation.
   guarantee coverage under changes in exposure or offset distribution.
 - Native prediction compilation, advanced historical tuning and
   detailed legacy inspection are not supported by the new defaults.
-  Use the explicit [legacy namespace](legacy.md) when needed.
+  See [migration notes](api_reference.md#migration-from-older-engines) for older releases.
 - Fitted regression can retain training coordinates and targets.
   Portable v1 files contain inference state only, but donor-based
   regression retains transformed training coordinates and residuals;

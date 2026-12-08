@@ -34,7 +34,7 @@ independent held-out calibration (at least 40 rows by default).
 Multi-output intervals support both per-output and simultaneous coverage.
 Reference weighting and known-density-ratio conformal calibration are
 supported; multi-quantile heads cannot be residual-calibrated. See [limitations](limitations.md) for unsupported features
-and [migration](legacy.md) for legacy-only support.
+and [migration notes](api_reference.md#migration-from-older-engines) for removed APIs.
 
 
 All regression losses accept a known additive offset on their link

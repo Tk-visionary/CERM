@@ -88,7 +88,7 @@ def render():
         "CERM-defined public callable methods and properties on exported classes,",
         "and the common inherited sklearn estimator methods. Signatures omit",
         "type annotations; constructors of exported non-exception classes are",
-        "also recorded. Historical explicit imports are described in the [legacy guide](legacy.md).",
+        "also recorded. The structured engine is the sole implementation.",
         "Member kinds, parameter order, names, kinds and defaults are checked.",
         "Fitted instance attributes, return shapes and statistical",
         "conditions are described in the [API reference](api_reference.md),",

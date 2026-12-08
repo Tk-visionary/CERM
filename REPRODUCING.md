@@ -33,11 +33,11 @@ python scripts/check_runtime_dependencies.py
 
 ```bash
 python -m pytest
-python scripts/run_estimator_checks.py
+CERM_PERTURBATION_PYTHON=1 python -m pytest tests/test_structured_adaptive.py tests/test_structured_portable.py
 ```
 
 The full CI workflow targets Linux, macOS and Windows across the supported
-Python range, with separate coverage, estimator-check, lint, documentation and
+Python range, with separate coverage, fallback, lint, documentation and
 distribution jobs. Check the run status for the exact revision; the matrix is
 not a claim that every commit has been tested on every platform.
 

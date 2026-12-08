@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Breaking alpha migration:** remove the legacy finite-state, fused,
+  ridge/generalized/multi-task and previous perturbation engine implementations,
+  historical constructor/configuration APIs, native platform-wheel pipeline
+  and their dedicated tests and documentation. Retain the two primary
+  structured estimators, their structured compatibility names, and portable v1.
+  Old model artifacts require the historical source environment; retrain
+  to use the current engine.
+
 - Add versioned data-only structured export and load_portable inference
   for all current tasks and calibrated distributions, including known
   predictor terms. Provide a reproducible inference-only runtime zip
