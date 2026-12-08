@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 from sklearn.datasets import load_iris
 
-from cerm import CERMClassifier, verify_export
+from cerm import verify_export
+from cerm.legacy import CERMClassifier
 from cerm.shared_multitask import (
     SharedFiniteStateModel,
     SharedFiniteStateProgram,

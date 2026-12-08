@@ -11,16 +11,8 @@ from sklearn.base import clone
 from sklearn.datasets import make_friedman1, make_regression
 from sklearn.model_selection import GridSearchCV
 
-from cerm import (
-    CERMFusedRegressor,
-    CERMRegressor,
-    CERMRidgeRegressor,
-    PortableFusedRegressionProgram,
-    get_convenience_params,
-    get_resource_params,
-    get_search_params,
-    get_tunable_params,
-)
+from cerm import CERMFusedRegressor, CERMRidgeRegressor, PortableFusedRegressionProgram, get_convenience_params, get_resource_params, get_search_params, get_tunable_params
+from cerm.legacy import CERMRegressor
 from cerm.regression import CERMRegressor as HistoricalCERMRegressor
 
 

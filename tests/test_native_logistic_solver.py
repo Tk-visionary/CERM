@@ -5,7 +5,7 @@ import pytest
 from scipy import sparse
 from sklearn.datasets import make_classification
 
-from cerm import CERMClassifier
+from cerm.legacy import CERMClassifier
 from cerm._compat import sklearn as sklearn_compat
 from cerm._internal import cerm_training_core_runtime as runtime
 

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "CERM"
 dynamic = ["version"]
-description = "Compiler-oriented finite-state models for tabular classification and regression"
+description = "Structured adaptive function models for tabular classification and regression"
 readme = "README.md"
 requires-python = ">=3.10,<3.14"
 license = "Apache-2.0"
@@ -100,8 +100,6 @@ source = ["cerm"]
 branch = true
 parallel = true
 omit = [
-  "src/cerm/_internal/cerm_embedding_graph_fusion.py",
-  "src/cerm/_internal/cerm_embedding_native_codegen.py",
   "src/cerm/_internal/cerm_graph_autotune_v2.py",
   "src/cerm/_internal/cerm_graph_native_codegen.py",
 ]

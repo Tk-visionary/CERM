@@ -6,7 +6,8 @@ import shutil
 import numpy as np
 import pytest
 
-from cerm import CERMClassifier, CERMRidgeRegressor as CERMRegressor
+from cerm import CERMRidgeRegressor as CERMRegressor
+from cerm.legacy import CERMClassifier
 from cerm.regression import FiniteStateRidgeRegressor
 
 

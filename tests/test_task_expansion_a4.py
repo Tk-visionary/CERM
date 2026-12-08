@@ -5,7 +5,8 @@ from sklearn.datasets import make_classification
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from cerm import CERMClassifier, CERMGeneralizedRegressor, CERMMultiLabelClassifier
+from cerm import CERMGeneralizedRegressor, CERMMultiLabelClassifier
+from cerm.legacy import CERMClassifier
 
 
 def _small_classifier(**kwargs):

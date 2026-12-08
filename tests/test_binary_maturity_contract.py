@@ -11,7 +11,8 @@ from sklearn.model_selection import GridSearchCV
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from cerm import CERMClassifier, CompiledProgram, verify_export
+from cerm import CompiledProgram, verify_export
+from cerm.legacy import CERMClassifier
 from cerm._internal.cerm_hierarchical_residual import HierarchicalResidualCERM
 from cerm._internal.cerm_nested_representation import NestedRepresentationMixin
 

@@ -1,18 +1,7 @@
-name: Native training core
+name: Legacy native training core
 
 on:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "src/cerm/_internal/cerm_training_core_runtime.py"
-      - "src/cerm/_internal/native/**"
-      - "src/cerm/training_cache.py"
-      - "scripts/build_training_core_prebuilt.py"
-      - "scripts/make_training_core_platform_wheel.py"
-      - "tests/test_native_training_cache.py"
-      - "pyproject.toml"
-      - ".github/workflows/native-training-core.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read

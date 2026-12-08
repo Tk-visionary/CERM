@@ -5,7 +5,8 @@ import pytest
 from sklearn.base import clone
 from sklearn.datasets import make_classification, make_regression
 
-from cerm import CERMClassifier, CERMGeneralizedRegressor, CERMRidgeRegressor
+from cerm import CERMGeneralizedRegressor, CERMRidgeRegressor
+from cerm.legacy import CERMClassifier
 
 
 def test_classifier_semantic_aliases_are_exact_legacy_equivalents():

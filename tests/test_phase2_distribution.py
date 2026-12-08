@@ -6,7 +6,7 @@ from cerm._internal.cerm_fused_regression import FusedResidualCERMRegressor
 from cerm._internal.cerm_fused_regression_semantic import semantic_program_from_fused_regressor
 from cerm._internal.cerm_fused_regression_native_codegen import compile_fused_regression_native
 from cerm._internal.cerm_weighted_representation import WeightedNestedQuantileEncoder
-from cerm import CERMRegressor
+from cerm.legacy import CERMRegressor
 from sklearn.base import clone
 
 

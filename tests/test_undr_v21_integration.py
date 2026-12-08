@@ -201,7 +201,7 @@ def test_budget_zero_is_exact_noop():
 
 
 def test_actual_cerm_shadow_encoder_recovers_q16_cancellation():
-    from cerm import CERMClassifier
+    from cerm.legacy import CERMClassifier
 
     rng = np.random.default_rng(211)
     n = 3000
@@ -2007,7 +2007,7 @@ def test_fused_resolution_banks_preserve_near_tie_candidate_order(monkeypatch):
         )
 
 def test_undr_fused_state_transforms_bitwise_equality():
-    from cerm import CERMClassifier
+    from cerm.legacy import CERMClassifier
 
     rng = np.random.default_rng(42)
     n, d = 2000, 10
@@ -2065,7 +2065,7 @@ def test_undr_fused_state_transforms_finite_state_direct_features():
 
 def test_undr_multilevel_projection_benchmark():
     import time
-    from cerm import CERMClassifier
+    from cerm.legacy import CERMClassifier
 
     rng = np.random.default_rng(20261021)
     n, d = 50000, 20

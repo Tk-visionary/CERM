@@ -163,7 +163,7 @@ def test_block_column_bank_prefix_matches_individual_builder():
 
 def test_cross_fitted_selection_evaluates_nonzero_block_designs():
     from sklearn.datasets import make_classification
-    from cerm import CERMClassifier
+    from cerm.legacy import CERMClassifier
 
     X, y = make_classification(
         n_samples=180,

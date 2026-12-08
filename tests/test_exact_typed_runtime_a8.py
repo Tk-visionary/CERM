@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from cerm import CERMClassifier, CERMRegressor
+from cerm.legacy import CERMClassifier, CERMRegressor
 from cerm._internal.cerm_typed_quotient_adapters_v4 import TypedQuotientAdapter
 from cerm.regression import RegressionTypedAdapter
 from cerm.validation import validate_dataframe_schema

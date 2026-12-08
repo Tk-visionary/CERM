@@ -7,7 +7,8 @@ import pytest
 from sklearn.base import clone
 from sklearn.exceptions import NotFittedError
 
-from cerm import CERMAdaptiveRegressor, CERMFusedRegressor, CERMRegressor
+from cerm import CERMAdaptiveRegressor, CERMFusedRegressor
+from cerm.legacy import CERMRegressor
 from cerm._internal.perturbation import donor, geometry, model, progressive
 
 

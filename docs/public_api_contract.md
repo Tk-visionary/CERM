@@ -1,15 +1,14 @@
 # Public API contract inventory
 
-This inventory covers every name exported from `cerm.__all__`, all
+This inventory covers the primary names exported from `cerm.__all__`, all
 CERM-defined public callable methods and properties on exported classes,
 and the common inherited sklearn estimator methods. Signatures omit
 type annotations; constructors of exported non-exception classes are
-also recorded (program constructors can contain internal fitted state;
-use estimator methods/loaders rather than manually constructing it).
+also recorded. Historical explicit imports are described in the [legacy guide](legacy.md).
 Member kinds, parameter order, names, kinds and defaults are checked.
 Fitted instance attributes, return shapes and statistical
 conditions are described in the [API reference](api_reference.md),
-[task support](tasks.md), and [mathematical guarantees](guarantees.md).
+[task support](tasks.md), and [architecture](architecture.md).
 The inventory does not promise support for arbitrary combinations.
 
 The inherited sklearn `set_fit_request`, `set_score_request` and
@@ -26,122 +25,54 @@ documentation validation, not automated proof of prose semantics.
 
 ## `__version__`
 
-Installed package version string.
+Installed package version.
 
 ## `show_versions`
 
-Report Python and dependency versions for bug reports.
+Report Python and dependency versions.
 
 Signature: `show_versions()`
 
-## `CERMClassifier`
-
-Binary/multiclass classifier; see task-specific restrictions.
-
-Constructor:
-
-```text
-CERMClassifier(*, max_features=64, max_bins=16, subsample=1.0, colsample=1.0, n_jobs=1,
-    search_effort=None, state_detail=None, feature_budget=None, interaction_search_features=None,
-    interaction_budget=None, selection_fraction=None, feature_fraction=None, l2_regularization=None,
-    memory_limit_mb=None, preset='accurate', max_interaction_features=None, max_interactions=None,
-    interaction_order=2, reg_lambda='auto', max_memory_mb=None, pair_feature_limit=24,
-    search_profile=None, replacement_objective='balanced', prediction_backend='optimized',
-    random_state=20260803, categorical_features='auto', embedding_features=None,
-    category_policy='auto', max_identity_categories=16, category_bins=8, category_smoothing=20.0,
-    category_identity='state', embedding_mode='prototype', embedding_pca=8, embedding_bins=8,
-    embedding_prototypes=64, retain_embedding_raw=False, missing_policy='observed',
-    category_newton_l2=10.0, encoder_kind='quantile', newton_prebins=64, newton_gain_l2=5.0,
-    newton_min_hessian=1.0, ranking_kind='mi', ranking_l2=5.0, ranking_prefilter_multiplier=4,
-    cost_per_byte=0.0, cost_per_operator=0.0, block_cost_per_byte=0.0, block_cost_per_eval=0.0,
-    selection_strategy='two_holdout', selection_folds=3, selection_near_tie=0.0015,
-    selection_min_improvement=0.001, calibration='none', calibration_folds=3, calibration_l2=0.001,
-    calibration_min_improvement=0.0001, calibration_min_signal=1.0, cache_training_statistics=False,
-    resource_policy='raise', max_estimated_peak_memory_mb=4096.0, max_pair_evaluations=2000000,
-    max_block_evaluations=5000000, max_knn_distance_evaluations=100000000,
-    multiclass_strategy='ovr', shared_multiclass_objective='ovr',
-    representation_strategy='baseline', class_specific_budget=12)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `build_newton_cache(X, y, *, prediction='base', level=None, feature_limit=None, store=True)` | method | Build finite-state gradient/Hessian statistics for repeated ranking. |
-| `clear_training_cache()` | method | Remove retained training cache from the fitted estimator. |
-| `compile(calibration_X, prefix, *, target='latency', benchmark_rows=50000)` | method | Autotune native classifier lowering on supplied calibration data. |
-| `compile_native(prefix)` | method | Compile a fitted prediction program for the local platform. |
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `estimate_fit_resources(X)` | method | Estimate structural fit work before fitting; not a peak-RSS measurement. |
-| `explain_params()` | method | Return parameter meanings and effective values. |
-| `export(directory)` | method | Write the supported versioned program or adapter representation. |
-| `fit(X, y, sample_weight=None)` | method | Learn fitted state from X and y; weights/options are task-specific. |
-| `from_config(config)` | classmethod | Construct a classifier from a CERMConfig. |
-| `get_feature_names_out(input_features=None)` | method | Return adapted feature names where supported. |
-| `get_metadata_routing()` | method | Return sklearn metadata routing configuration. |
-| `get_params(deep=True)` | method | Return the cloneable constructor configuration. |
-| `get_user_params()` | method | Return compact compatibility parameter view. |
-| `load(path)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `model_bytes_estimate_` | property | Estimated fitted model bytes; not process RSS. |
-| `optimize(target='balanced')` | method | Return a prediction-program representation for the requested target. |
-| `parameter_summary()` | method | Return a human-readable parameter summary. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `predict_proba(X)` | method | Return class or per-label probabilities according to the task. |
-| `resolve_params()` | method | Resolve classifier presets/aliases without fitting. |
-| `save(path)` | method | Persist the object in its supported format; load only trusted artifacts. |
-| `score(X, y, sample_weight=None)` | method | Evaluate the sklearn estimator score (classification accuracy or regression R2). |
-| `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
-| `to_config()` | method | Return a classifier configuration record. |
-
 ## `CERMRegressor`
 
-Default fused residual V2 single-output regressor.
+Default structured regression, generalized loss and multi-output estimator.
 
 Constructor:
 
 ```text
-CERMRegressor(*, n_bins=10, max_features=24, max_bins=16, max_interaction_features=12, max_pairs=4,
-    random_state=20260818, categorical_features='auto', embedding_features=None,
-    category_policy='auto', max_identity_categories=16, category_bins=8, category_smoothing=20.0,
-    category_identity='state', missing_policy='observed', monotone_survival=False,
-    adaptive_state_resolution=False, training_backend='reference')
+CERMRegressor(*, random_state=0, loss='squared', huber_delta=1.0, quantile=0.5, quantiles=None,
+    non_crossing='cumulative_max', tweedie_power=1.5)
 ```
 
 | Member | Kind | Contract |
 |---|---|---|
-| `compile_native(prefix)` | method | Compile a fitted prediction program for the local platform. |
-| `explain_params()` | method | Return parameter meanings and effective values. |
-| `export(directory)` | method | Write the supported versioned program or adapter representation. |
-| `fit(X, y, sample_weight=None)` | method | Learn fitted state from X and y; weights/options are task-specific. |
-| `get_feature_names_out(input_features=None)` | method | Return adapted feature names where supported. |
-| `get_metadata_routing()` | method | Return sklearn metadata routing configuration. |
-| `get_params(deep=True)` | method | Return the cloneable constructor configuration. |
-| `get_user_params()` | method | Return compact compatibility parameter view. |
-| `load(path)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `model_bytes_estimate_` | property | Estimated fitted model bytes; not process RSS. |
-| `parameter_summary()` | method | Return a human-readable parameter summary. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `predict_survival(X)` | method | Return residual survival; mean-only output has no fitted distribution. |
-| `save(path)` | method | Persist the object in its supported format; load only trusted artifacts. |
-| `score(X, y, sample_weight=None)` | method | Evaluate the sklearn estimator score (classification accuracy or regression R2). |
-| `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
+| `fit(X, y, sample_weight=None)` | method | Fit representation and coefficients; optional nonnegative sample weights. |
+| `get_metadata_routing()` | method | Return sklearn metadata-routing configuration. |
+| `get_params(deep=True)` | method | Return cloneable constructor configuration. |
+| `predict(X)` | method | Return fitted task predictions. |
+| `score(X, y, sample_weight=None)` | method | Evaluate task score; see the API reference. |
+| `set_params(**params)` | method | Update constructor configuration; refit before prediction. |
 
-## `CERMAdaptiveRegressor`
+## `CERMClassifier`
 
-Alpha adaptive perturbation regression for finite dense numeric inputs.
+Default structured binary, multiclass and multilabel classifier.
 
-Constructor: `CERMAdaptiveRegressor(*, local_refinement=False, max_regions=256, validation_fraction=0.2, random_state=0)`
+Constructor: `CERMClassifier(*, strategy='histogram', random_state=0)`
 
 | Member | Kind | Contract |
 |---|---|---|
-| `fit(X, y)` | method | Learn fitted state from X and y; weights/options are task-specific. |
-| `get_metadata_routing()` | method | Return sklearn metadata routing configuration. |
-| `get_params(deep=True)` | method | Return the cloneable constructor configuration. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `score(X, y, sample_weight=None)` | method | Evaluate the sklearn estimator score (classification accuracy or regression R2). |
-| `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
+| `decision_function(X)` | method | Return raw multiclass scores or binary/multilabel log odds. |
+| `fit(X, y, sample_weight=None)` | method | Fit representation and coefficients; optional nonnegative sample weights. |
+| `get_metadata_routing()` | method | Return sklearn metadata-routing configuration. |
+| `get_params(deep=True)` | method | Return cloneable constructor configuration. |
+| `predict(X)` | method | Return fitted task predictions. |
+| `predict_proba(X)` | method | Return class probabilities or per-label positive probabilities. |
+| `score(X, y, sample_weight=None)` | method | Evaluate task score; see the API reference. |
+| `set_params(**params)` | method | Update constructor configuration; refit before prediction. |
 
 ## `CERMStructuredRegressor`
 
-Alpha structured regression with Stage182 squared-error and reference generalized/multi-output heads.
+Compatibility name for the structured regression API.
 
 Constructor:
 
@@ -152,729 +83,26 @@ CERMStructuredRegressor(*, random_state=0, loss='squared', huber_delta=1.0, quan
 
 | Member | Kind | Contract |
 |---|---|---|
-| `fit(X, y)` | method | Learn fitted state from X and y; weights/options are task-specific. |
-| `get_metadata_routing()` | method | Return sklearn metadata routing configuration. |
-| `get_params(deep=True)` | method | Return the cloneable constructor configuration. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `score(X, y, sample_weight=None)` | method | Evaluate the sklearn estimator score (classification accuracy or regression R2). |
-| `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
+| `fit(X, y, sample_weight=None)` | method | Fit representation and coefficients; optional nonnegative sample weights. |
+| `get_metadata_routing()` | method | Return sklearn metadata-routing configuration. |
+| `get_params(deep=True)` | method | Return cloneable constructor configuration. |
+| `predict(X)` | method | Return fitted task predictions. |
+| `score(X, y, sample_weight=None)` | method | Evaluate task score; see the API reference. |
+| `set_params(**params)` | method | Update constructor configuration; refit before prediction. |
 
 ## `CERMAdaptiveClassifier`
 
-Alpha structured binary, multiclass and multilabel classification.
+Compatibility name for the structured classification API.
 
 Constructor: `CERMAdaptiveClassifier(*, strategy='histogram', random_state=0)`
 
 | Member | Kind | Contract |
 |---|---|---|
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `fit(X, y)` | method | Learn fitted state from X and y; weights/options are task-specific. |
-| `get_metadata_routing()` | method | Return sklearn metadata routing configuration. |
-| `get_params(deep=True)` | method | Return the cloneable constructor configuration. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `predict_proba(X)` | method | Return class or per-label probabilities according to the task. |
-| `score(X, y, sample_weight=None)` | method | Evaluate the sklearn estimator score (classification accuracy or regression R2). |
-| `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
-
-## `CERMFusedRegressor`
-
-Explicit compatibility name for fused residual V2.
-
-Constructor:
-
-```text
-CERMFusedRegressor(*, n_bins=10, max_features=24, max_bins=16, max_interaction_features=12,
-    max_pairs=4, random_state=20260818, categorical_features='auto', embedding_features=None,
-    category_policy='auto', max_identity_categories=16, category_bins=8, category_smoothing=20.0,
-    category_identity='state', missing_policy='observed', monotone_survival=False,
-    adaptive_state_resolution=False, training_backend='reference')
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `compile_native(prefix)` | method | Compile a fitted prediction program for the local platform. |
-| `explain_params()` | method | Return parameter meanings and effective values. |
-| `export(directory)` | method | Write the supported versioned program or adapter representation. |
-| `fit(X, y, sample_weight=None)` | method | Learn fitted state from X and y; weights/options are task-specific. |
-| `get_feature_names_out(input_features=None)` | method | Return adapted feature names where supported. |
-| `get_metadata_routing()` | method | Return sklearn metadata routing configuration. |
-| `get_params(deep=True)` | method | Return the cloneable constructor configuration. |
-| `get_user_params()` | method | Return compact compatibility parameter view. |
-| `load(path)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `model_bytes_estimate_` | property | Estimated fitted model bytes; not process RSS. |
-| `parameter_summary()` | method | Return a human-readable parameter summary. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `predict_survival(X)` | method | Return residual survival; mean-only output has no fitted distribution. |
-| `save(path)` | method | Persist the object in its supported format; load only trusted artifacts. |
-| `score(X, y, sample_weight=None)` | method | Evaluate the sklearn estimator score (classification accuracy or regression R2). |
-| `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
-
-## `CERMRidgeRegressor`
-
-Historical finite-state Ridge regression family.
-
-Constructor:
-
-```text
-CERMRidgeRegressor(*, max_features=64, max_bins=16, subsample=1.0, colsample=1.0, n_jobs=1,
-    search_effort=None, state_detail=None, feature_budget=None, interaction_search_features=None,
-    interaction_budget=None, selection_fraction=None, feature_fraction=None, l2_regularization=None,
-    preset='accurate', max_interaction_features=24, max_interactions=None, interaction_order=2,
-    reg_lambda='auto', random_state=20260803, categorical_features='auto', embedding_features=None,
-    category_policy='auto', max_identity_categories=16, category_bins=8, category_smoothing=20.0,
-    category_identity='state', missing_policy='observed', include_linear=True)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `compile_native(prefix)` | method | Compile a fitted prediction program for the local platform. |
-| `explain_params()` | method | Return parameter meanings and effective values. |
-| `export(directory)` | method | Write the supported versioned program or adapter representation. |
-| `fit(X, y, sample_weight=None)` | method | Learn fitted state from X and y; weights/options are task-specific. |
-| `get_feature_names_out(input_features=None)` | method | Return adapted feature names where supported. |
-| `get_metadata_routing()` | method | Return sklearn metadata routing configuration. |
-| `get_params(deep=True)` | method | Return the cloneable constructor configuration. |
-| `get_user_params()` | method | Return compact compatibility parameter view. |
-| `load(path)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `model_bytes_estimate_` | property | Estimated fitted model bytes; not process RSS. |
-| `optimize(target='balanced')` | method | Return a prediction-program representation for the requested target. |
-| `parameter_summary()` | method | Return a human-readable parameter summary. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `save(path)` | method | Persist the object in its supported format; load only trusted artifacts. |
-| `score(X, y, sample_weight=None)` | method | Evaluate the sklearn estimator score (classification accuracy or regression R2). |
-| `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
-
-## `CERMGeneralizedRegressor`
-
-Loss-specific regression on a finite-state representation; joblib only.
-
-Constructor:
-
-```text
-CERMGeneralizedRegressor(*, loss='huber', quantile=0.5, quantiles=None,
-    non_crossing='cumulative_max', huber_epsilon=1.35, head_alpha=0.0001, max_iter=500, tol=1e-06,
-    tweedie_power=1.5, representation_mode='auto', max_features=64, max_bins=16, subsample=1.0,
-    colsample=1.0, n_jobs=1, search_effort=None, state_detail=None, feature_budget=None,
-    interaction_search_features=None, interaction_budget=None, selection_fraction=None,
-    feature_fraction=None, l2_regularization=None, preset='accurate', max_interaction_features=24,
-    max_interactions=None, interaction_order=2, reg_lambda='auto', random_state=20260803,
-    categorical_features='auto', embedding_features=None, category_policy='auto',
-    max_identity_categories=16, category_bins=8, category_smoothing=20.0, category_identity='state',
-    missing_policy='observed', include_linear=True)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `explain_params()` | method | Return parameter meanings and effective values. |
-| `fit(X, y, sample_weight=None, offset=None, exposure=None)` | method | Learn fitted state from X and y; weights/options are task-specific. |
-| `get_feature_names_out(input_features=None)` | method | Return adapted feature names where supported. |
-| `get_metadata_routing()` | method | Return sklearn metadata routing configuration. |
-| `get_params(deep=True)` | method | Return the cloneable constructor configuration. |
-| `get_user_params()` | method | Return compact compatibility parameter view. |
-| `load(path)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `parameter_summary()` | method | Return a human-readable parameter summary. |
-| `predict(X, offset=None, exposure=None)` | method | Predict loss-specific mean or quantiles; supply new-observation offset/exposure where applicable. |
-| `save(path)` | method | Persist the object in its supported format; load only trusted artifacts. |
-| `score(X, y, sample_weight=None)` | method | Evaluate the sklearn estimator score (classification accuracy or regression R2). |
-| `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
-
-## `CERMMultiLabelClassifier`
-
-Multilabel indicator classifier; independent or shared heads.
-
-Constructor:
-
-```text
-CERMMultiLabelClassifier(estimator=None, *, threshold=0.5, threshold_validation_fraction=0.2,
-    threshold_shrinkage=0.25, n_jobs=None, output_names=None, representation_strategy='independent')
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `compile_native(prefix)` | method | Compile a fitted prediction program for the local platform. |
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `export(directory)` | method | Write the supported versioned program or adapter representation. |
-| `fit(X, y, sample_weight=None)` | method | Learn fitted state from X and y; weights/options are task-specific. |
-| `get_metadata_routing()` | method | Return sklearn metadata routing configuration. |
-| `get_params(deep=True)` | method | Return the cloneable constructor configuration. |
-| `load(path)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `model_bytes_estimate_` | property | Estimated fitted model bytes; not process RSS. |
-| `optimize(target='balanced')` | method | Return a prediction-program representation for the requested target. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `predict_proba(X)` | method | Return class or per-label probabilities according to the task. |
-| `save(path)` | method | Persist the object in its supported format; load only trusted artifacts. |
-| `score(X, y, sample_weight=None)` | method | Return subset accuracy over complete multilabel predictions. |
-| `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
-
-## `CERMMultiOutputRegressor`
-
-Continuous multi-output regression; independent, shared or experimental shared-subspace.
-
-Constructor:
-
-```text
-CERMMultiOutputRegressor(estimator=None, *, representation_strategy='independent', head_alpha=1.0,
-    max_iter=1000, tol=1e-06, output_names=None, n_jobs=1)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `fit(X, y, sample_weight=None)` | method | Learn fitted state from X and y; weights/options are task-specific. |
-| `get_metadata_routing()` | method | Return sklearn metadata routing configuration. |
-| `get_params(deep=True)` | method | Return the cloneable constructor configuration. |
-| `load(path)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `model_bytes_estimate_` | property | Estimated fitted model bytes; not process RSS. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `save(path)` | method | Persist the object in its supported format; load only trusted artifacts. |
-| `score(X, y, sample_weight=None)` | method | Return sklearn multi-output R2 (uniform output averaging). |
-| `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
-
-## `ResolvedCERMParams`
-
-Concrete resolved classifier settings and active reductions.
-
-Constructor:
-
-```text
-ResolvedCERMParams(preset, search_profile, max_features, max_bins, subsample, colsample, n_jobs,
-    max_interaction_features, max_interactions, interaction_order, reg_lambda, fixed_C,
-    max_memory_mb, active_reductions, search_semantics)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `to_dict()` | method | Convert diagnostic or configuration record to a dictionary. |
-
-## `get_tunable_params`
-
-Return recommended estimator-specific predictive HPO controls.
-
-Signature: `get_tunable_params(estimator)`
-
-## `get_search_params`
-
-Return exposed search-family controls.
-
-Signature: `get_search_params(estimator)`
-
-## `get_resource_params`
-
-Return exposed resource and execution controls.
-
-Signature: `get_resource_params(estimator)`
-
-## `get_convenience_params`
-
-Return compatibility-oriented human-readable controls.
-
-Signature: `get_convenience_params(estimator)`
-
-## `CERMSearchCV`
-
-Classifier-only CV search with optional heuristic cache prefilter.
-
-Constructor:
-
-```text
-CERMSearchCV(estimator=None, param_grid=None, *, scoring='neg_log_loss', cv=3, cache_prefilter=True,
-    prefilter_top_k=8, prefilter_min_candidates=8, cache_parameters=('ranking_l2',
-    'pair_feature_limit', 'max_interaction_features'), refit=True, error_score=nan, verbose=0,
-    n_jobs=1, max_full_cv_fits=128, budget_policy='raise')
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `decision_function(X)` | method | Delegate scores to the refitted best classifier. |
-| `fit(X, y)` | method | Run classifier CV search; proxy may omit the exhaustive winner. |
-| `get_metadata_routing()` | method | Return sklearn metadata routing configuration. |
-| `get_params(deep=True)` | method | Return the cloneable constructor configuration. |
-| `predict(X)` | method | Delegate to the refitted best classifier; requires refit. |
-| `predict_proba(X)` | method | Delegate probabilities to the refitted best classifier. |
-| `score(X, y)` | method | Evaluate the configured scorer with a fitted best estimator. |
-| `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
-
-## `SearchDiagnostics`
-
-Candidate, proxy, full-CV and timing diagnostics.
-
-Constructor:
-
-```text
-SearchDiagnostics(total_candidates, evaluated_candidates, prefilter_groups, proxy_fits,
-    full_cv_fits, candidate_reduction, proxy_seconds, full_cv_seconds, planned_full_cv_fits)
-```
-
-## `CERMConfig`
-
-Classifier configuration record, including typed adapter settings.
-
-Constructor:
-
-```text
-CERMConfig(max_features=64, max_bins=16, subsample=1.0, colsample=1.0, n_jobs=1, search_effort=None,
-    state_detail=None, feature_budget=None, interaction_search_features=None,
-    interaction_budget=None, selection_fraction=None, feature_fraction=None, l2_regularization=None,
-    memory_limit_mb=None, preset='accurate', max_interaction_features=None, max_interactions=None,
-    interaction_order=2, reg_lambda='auto', max_memory_mb=None, pair_feature_limit=24,
-    search_profile=None, replacement_objective='balanced', prediction_backend='optimized',
-    random_state=20260803, encoder_kind='quantile', newton_prebins=64, newton_gain_l2=5.0,
-    newton_min_hessian=1.0, ranking_kind='mi', ranking_l2=5.0, ranking_prefilter_multiplier=4,
-    cost_per_byte=0.0, cost_per_operator=0.0, block_cost_per_byte=0.0, block_cost_per_eval=0.0,
-    selection_strategy='two_holdout', selection_folds=3, selection_near_tie=0.0015,
-    selection_min_improvement=0.001, calibration='none', calibration_folds=3, calibration_l2=0.001,
-    calibration_min_improvement=0.0001, calibration_min_signal=1.0, cache_training_statistics=False,
-    resource_policy='raise', max_estimated_peak_memory_mb=4096.0, max_pair_evaluations=2000000,
-    max_block_evaluations=5000000, max_knn_distance_evaluations=100000000,
-    multiclass_strategy='ovr', shared_multiclass_objective='ovr',
-    representation_strategy='baseline', class_specific_budget=12, adapter=<factory>)
-```
-
-## `TypedAdapterConfig`
-
-Configuration record for typed categorical/missing/embedding adaptation.
-
-Constructor:
-
-```text
-TypedAdapterConfig(categorical_features='auto', embedding_features=None, category_policy='auto',
-    max_identity_categories=16, category_bins=8, category_smoothing=20.0, category_newton_l2=10.0,
-    category_identity='state', embedding_mode='prototype', embedding_pca=8, embedding_bins=8,
-    embedding_prototypes=64, retain_embedding_raw=False, missing_policy='observed')
-```
-
-## `SemanticProgram`
-
-Binary classifier semantic reference program.
-
-Constructor:
-
-```text
-SemanticProgram(model, adapter, input_columns, adapted_feature_names, feature_indices, classes,
-    library_version, _optimized_cache=<factory>)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `autotune(calibration_X, prefix, *, target='latency', benchmark_rows=50000)` | method | Benchmark supported lowering choices on calibration rows and return a native predictor. |
-| `compile_native(prefix)` | method | Compile a fitted prediction program for the local platform. |
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `decision_function_from_prepared(matrix)` | method | Compute scores on already adapted/prepared matrix; bypass raw-input adaptation. |
-| `export(directory, *, config=None, include_adapter=True)` | method | Write the supported versioned program or adapter representation. |
-| `model_bytes_estimate` | property | Estimated fitted model bytes; not process RSS. |
-| `optimize(target='balanced')` | method | Return a prediction-program representation for the requested target. |
-| `positive_probability_from_prepared(matrix)` | method | Compute binary positive probability on prepared matrix. |
-| `predict_proba(X)` | method | Return class or per-label probabilities according to the task. |
-
-## `RegressionSemanticProgram`
-
-Historical Ridge semantic predictor.
-
-Constructor:
-
-```text
-RegressionSemanticProgram(model, adapter, input_columns, adapted_feature_names, feature_indices,
-    library_version, metadata=<factory>)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `compile_native(prefix)` | method | Compile a fitted prediction program for the local platform. |
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `export(directory, *, config=None)` | method | Write the supported versioned program or adapter representation. |
-| `model_bytes_estimate` | property | Estimated fitted model bytes; not process RSS. |
-| `optimize(target='balanced')` | method | Return a prediction-program representation for the requested target. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-
-## `CompiledRegressionProgram`
-
-Platform-specific historical Ridge native predictor.
-
-Constructor:
-
-```text
-CompiledRegressionProgram(predict_raw, adapter, input_columns, source_path, library_path,
-    feature_indices=None, metadata=<factory>)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `load(directory)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `model_bytes_estimate` | property | Estimated fitted model bytes; not process RSS. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `save(directory, *, include_source=False)` | method | Persist the object in its supported format; load only trusted artifacts. |
-
-## `PortableRegressionAdapter`
-
-Portable historical regression input transformation.
-
-Constructor: `PortableRegressionAdapter(metadata, arrays)`
-
-| Member | Kind | Contract |
-|---|---|---|
-| `export(prefix)` | method | Write the supported versioned program or adapter representation. |
-| `input_columns` | property | Fitted input-column schema. |
-| `load(json_path, npz_path)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `nbytes` | property | Estimated/stored array bytes. |
-| `transform(X)` | method | Apply the fitted portable adapter to raw inputs. |
-| `transform_columns(X, output_indices)` | method | Apply the portable adapter to column-oriented input. |
-
-## `PortableRegressionProgram`
-
-Historical Ridge JSON/NPZ inference program.
-
-Constructor: `PortableRegressionProgram(manifest, model_metadata, arrays, adapter)`
-
-| Member | Kind | Contract |
-|---|---|---|
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `load(directory)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-
-## `PortableFusedRegressionProgram`
-
-Fused V2 portable mean and residual-survival inference.
-
-Constructor:
-
-```text
-PortableFusedRegressionProgram(core, adapter, input_columns, adapted_feature_names,
-    input_n_features, core_n_features)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `export(directory)` | method | Write the supported versioned program or adapter representation. |
-| `load(directory)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `predict_survival(X)` | method | Return residual survival; mean-only has no fitted residual distribution. |
-| `selected_kind` | property | Selected fused branch: mean-only, fused or raw-fused. |
-
-## `CompiledFusedRegressionProgram`
-
-Fused V2 local native mean predictor; no compiled-package save/load.
-
-Constructor: `CompiledFusedRegressionProgram(core, adapter, input_columns, input_n_features, core_n_features)`
-
-| Member | Kind | Contract |
-|---|---|---|
-| `artifact_bytes` | property | Native artifact byte count. |
-| `compile_seconds` | property | Recorded native compilation time. |
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `selected_kind` | property | Selected fused branch: mean-only, fused or raw-fused. |
-| `source_bytes` | property | Generated native source byte count. |
-
-## `ProgramBundle`
-
-Semantic classification bundle for multiple output heads.
-
-Constructor:
-
-```text
-ProgramBundle(programs, task_type, classes=None, output_names=None, threshold=0.5,
-    library_version=None, metadata=<factory>)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `autotune(calibration_X, prefix, *, target='latency', benchmark_rows=50000)` | method | Benchmark supported lowering choices on calibration rows and return a native predictor. |
-| `compile_native(prefix)` | method | Compile a fitted prediction program for the local platform. |
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `export(directory, *, config=None)` | method | Write the supported versioned program or adapter representation. |
-| `model_bytes_estimate` | property | Estimated fitted model bytes; not process RSS. |
-| `optimize(target='balanced')` | method | Return a prediction-program representation for the requested target. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `predict_proba(X)` | method | Return class or per-label probabilities according to the task. |
-
-## `CompiledProgramBundle`
-
-Compiled multi-head classification bundle.
-
-Constructor: `CompiledProgramBundle(programs, task_type, classes=None, output_names=None, threshold=0.5, metadata=<factory>)`
-
-| Member | Kind | Contract |
-|---|---|---|
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `load(directory)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `predict_proba(X)` | method | Return class or per-label probabilities according to the task. |
-| `save(directory, *, include_source=False)` | method | Persist the object in its supported format; load only trusted artifacts. |
-
-## `ConstantBinaryProgram`
-
-Constant-probability binary head, including constant multilabel outputs.
-
-Constructor: `ConstantBinaryProgram(probability, classes=(0, 1))`
-
-| Member | Kind | Contract |
-|---|---|---|
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `export(directory, *, config=None)` | method | Write the supported versioned program or adapter representation. |
-| `model_bytes_estimate` | property | Estimated fitted model bytes; not process RSS. |
-| `optimize(target='balanced')` | method | Return the constant program without changing its prediction. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `predict_proba(X)` | method | Return class or per-label probabilities according to the task. |
-
-## `OptimizedProgram`
-
-Optimized binary prediction graph and adapter.
-
-Constructor: `OptimizedProgram(graph, adapter, input_columns, objective, classes=None, feature_indices=None)`
-
-| Member | Kind | Contract |
-|---|---|---|
-| `compile(prefix, *, dtype='float64')` | method | Compile the optimized graph with the requested supported dtype. |
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `decision_function_from_prepared(matrix)` | method | Compute scores on already adapted/prepared matrix; bypass raw-input adaptation. |
-| `export(prefix)` | method | Export graph JSON/array files, not an estimator package. |
-| `positive_probability_from_prepared(matrix)` | method | Compute binary positive probability on prepared matrix. |
-| `predict_proba(X)` | method | Return class or per-label probabilities according to the task. |
-
-## `CompiledProgram`
-
-Native binary classifier program and adapter.
-
-Constructor:
-
-```text
-CompiledProgram(predict_positive, adapter, input_columns, source_path, library_path, classes=None,
-    feature_indices=None, metadata=<factory>)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `decision_function_from_prepared(matrix)` | method | Compute scores on already adapted/prepared matrix; bypass raw-input adaptation. |
-| `load(directory, *, adapter_override=None)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `model_bytes_estimate` | property | Estimated fitted model bytes; not process RSS. |
-| `positive_probability_from_prepared(matrix)` | method | Compute binary positive probability on prepared matrix. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `predict_proba(X)` | method | Return class or per-label probabilities according to the task. |
-| `save(directory, *, include_source=False, include_adapter=True)` | method | Persist the object in its supported format; load only trusted artifacts. |
-
-## `FitDiagnostics`
-
-Fitted classifier structure, resource, calibration and timing record.
-
-Constructor:
-
-```text
-FitDiagnostics(preset, search_profile, interaction_order, max_bins, subsample, colsample, n_jobs,
-    active_reductions, search_semantics, requested_pair_feature_limit,
-    requested_max_interaction_features, effective_pair_feature_limit, requested_max_interactions,
-    effective_max_interactions, reg_lambda, raw_features, full_adapted_features, adapted_features,
-    selection_rows, selected_features, pair_count, fine_pair_count, block_count, design_dimension,
-    model_bytes_estimate, selected_block_rank_mode, replacement_objective, replacement_ops_before,
-    replacement_ops_after, calibration_method, calibration_accepted, calibration_scale,
-    calibration_offset, calibration_oof_logloss_improvement, calibration_improvement_se,
-    calibration_signal_to_noise, training_cache_bytes, training_graph_max_code_columns,
-    training_graph_max_design_dimension, training_graph_candidate_count,
-    training_graph_design_count, training_graph_block_bank_count, fit_seconds, fit_stage_seconds,
-    estimated_peak_memory_bytes, estimated_pair_evaluations, estimated_block_evaluations,
-    estimated_solver_calls, effective_internal_fit_units, resource_risk,
-    transient_adapted_matrix_bytes, retained_adapter_output_bytes)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `to_dict()` | method | Convert diagnostic or configuration record to a dictionary. |
-
-## `CERMModelSummary`
-
-Compact estimator inspection record.
-
-Constructor:
-
-```text
-CERMModelSummary(estimator, fitted, task, n_features_in, n_adapted_features, selected_features,
-    pair_count, block_count, fit_seconds, model_bytes, resource_risk, search_effort, state_detail,
-    interaction_order, active_reductions)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `to_dict()` | method | Convert diagnostic or configuration record to a dictionary. |
-
-## `CERMModelInspection`
-
-Summary and feature, interaction and structure tables.
-
-Constructor: `CERMModelInspection(summary, features, interactions, structure)`
-
-| Member | Kind | Contract |
-|---|---|---|
-| `to_dict()` | method | Convert diagnostic or configuration record to a dictionary. |
-
-## `model_summary`
-
-Return a compact inspection summary for a fitted estimator.
-
-Signature: `model_summary(estimator)`
-
-## `inspect_model`
-
-Return summary plus available structure tables.
-
-Signature: `inspect_model(estimator)`
-
-## `feature_table`
-
-Describe selected adapted features, not feature importance.
-
-Signature: `feature_table(estimator)`
-
-## `interaction_table`
-
-Describe selected pair, fine-pair and block terms when available.
-
-Signature: `interaction_table(estimator)`
-
-## `structure_table`
-
-Combine selected main and interaction terms when available.
-
-Signature: `structure_table(estimator)`
-
-## `CalibrationResult`
-
-Calibration acceptance, parameters and validation diagnostics.
-
-Constructor:
-
-```text
-CalibrationResult(method, accepted, scale, offset, raw_logloss, calibrated_logloss, improvement,
-    improvement_se, signal_to_noise, folds, converged)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `to_dict()` | method | Convert diagnostic or configuration record to a dictionary. |
-
-## `NewtonHistogramCache`
-
-Reusable finite-state gradient/Hessian histograms for ranking.
-
-Constructor:
-
-```text
-NewtonHistogramCache(states, y, prediction=None, *, feature_names=None, feature_limit=None,
-    backend='auto', n_jobs=None)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `gain(stats, l2)` | staticmethod | Compute regularized Newton gain from histogram statistics. |
-| `load(path)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `nbytes` | property | Estimated/stored array bytes. |
-| `rank_pairs(max_pairs=30, l2=5.0)` | method | Rank pairs using cached statistics and regularization. |
-| `save(path)` | method | Persist the object in its supported format; load only trusted artifacts. |
-| `sweep_pair_rankings(l2_values, *, max_pairs=30)` | method | Reuse the cache over several regularization values. |
-
-## `FitResourcePlan`
-
-Structural resource estimates, not measured peak RSS.
-
-Constructor:
-
-```text
-FitResourcePlan(raw_rows, raw_features, estimated_full_adapted_features, estimated_adapted_features,
-    effective_selection_rows, max_bins, subsample, colsample, n_jobs, effective_pair_features,
-    pair_candidates_per_ranking, directed_block_pairs_per_ranking, estimated_pair_evaluations,
-    estimated_block_evaluations, effective_internal_fit_units, estimated_solver_calls,
-    estimated_input_bytes, estimated_adapted_matrix_bytes, estimated_state_bank_bytes,
-    estimated_design_bytes, estimated_peak_memory_bytes, estimated_knn_distance_evaluations, risk,
-    reasons)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `to_dict()` | method | Convert diagnostic or configuration record to a dictionary. |
-
-## `CERMValidationError`
-
-Base CERM validation error (ValueError).
-
-## `CERMDataSchemaError`
-
-CERM input-schema validation error.
-
-## `CERMParameterError`
-
-CERM parameter validation error.
-
-## `CERMAliasConflictError`
-
-Specialized alias conflict error; some fit paths raise ValueError instead.
-
-## `CERMResourceWarning`
-
-Warning for exceeded configured resource estimates.
-
-## `CERMResourceLimitError`
-
-RuntimeError for rejected resource plans.
-
-## `verify_export`
-
-Check supported manifest structure and artifact integrity, not publisher trust.
-
-Signature: `verify_export(path)`
-
-## `PortableTypedAdapter`
-
-Portable classifier input transformation for supported schemas.
-
-Constructor: `PortableTypedAdapter(metadata, arrays)`
-
-| Member | Kind | Contract |
-|---|---|---|
-| `export(prefix)` | method | Write the supported versioned program or adapter representation. |
-| `input_columns` | property | Fitted input-column schema. |
-| `load(json_path, npz_path)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `nbytes` | property | Estimated/stored array bytes. |
-| `transform(X)` | method | Apply the fitted portable adapter to raw inputs. |
-| `transform_columns(X, output_indices)` | method | Apply the portable adapter to column-oriented input. |
-
-## `SharedFiniteStateProgram`
-
-Shared classification representation and output-head semantic program.
-
-Constructor:
-
-```text
-SharedFiniteStateProgram(model, adapter, input_columns, adapted_feature_names, feature_indices,
-    task_type, classes=None, output_names=None, threshold=0.5, library_version='unknown',
-    metadata=<factory>)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `autotune(calibration_X, prefix, *, target='latency', benchmark_rows=50000)` | method | Benchmark supported lowering choices on calibration rows and return a native predictor. |
-| `compile_native(prefix)` | method | Compile a fitted prediction program for the local platform. |
-| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
-| `export(directory, *, config=None)` | method | Write the supported versioned program or adapter representation. |
-| `load(directory)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `model_bytes_estimate` | property | Estimated fitted model bytes; not process RSS. |
-| `optimize(target='balanced')` | method | Return shared representation without changing fitted head semantics. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `predict_proba(X)` | method | Return class or per-label probabilities according to the task. |
-
-## `CompiledSharedFiniteStateProgram`
-
-Native shared classification predictor with package persistence.
-
-Constructor:
-
-```text
-CompiledSharedFiniteStateProgram(predict_matrix, adapter, input_columns, feature_indices, task_type,
-    classes, output_names, threshold, source_path, library_path, n_outputs, metadata=<factory>)
-```
-
-| Member | Kind | Contract |
-|---|---|---|
-| `load(directory)` | classmethod | Load the corresponding saved/exported artifact; trust and compatibility still required. |
-| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
-| `predict_proba(X)` | method | Return class or per-label probabilities according to the task. |
-| `save(directory, *, include_source=False)` | method | Persist the object in its supported format; load only trusted artifacts. |
+| `decision_function(X)` | method | Return raw multiclass scores or binary/multilabel log odds. |
+| `fit(X, y, sample_weight=None)` | method | Fit representation and coefficients; optional nonnegative sample weights. |
+| `get_metadata_routing()` | method | Return sklearn metadata-routing configuration. |
+| `get_params(deep=True)` | method | Return cloneable constructor configuration. |
+| `predict(X)` | method | Return fitted task predictions. |
+| `predict_proba(X)` | method | Return class probabilities or per-label positive probabilities. |
+| `score(X, y, sample_weight=None)` | method | Evaluate task score; see the API reference. |
+| `set_params(**params)` | method | Update constructor configuration; refit before prediction. |

@@ -139,7 +139,7 @@ def test_nested_engine_matches_legacy_semantic_layout():
 
 def test_binary_hybrid_backbone_uses_shared_nested_engine():
     from sklearn.datasets import make_classification
-    from cerm import CERMClassifier
+    from cerm.legacy import CERMClassifier
 
     X, y = make_classification(
         n_samples=600,

@@ -8,7 +8,8 @@ import pytest
 from sklearn.datasets import load_iris, make_multilabel_classification
 from sklearn.model_selection import train_test_split
 
-from cerm import CERMClassifier, CERMMultiLabelClassifier, verify_export
+from cerm import CERMMultiLabelClassifier, verify_export
+from cerm.legacy import CERMClassifier
 from cerm.shared_multitask import (
     CompiledSharedFiniteStateProgram,
     SharedFiniteStateProgram,
@@ -142,7 +143,8 @@ def test_shared_multilabel_head_parallelism_preserves_predictions():
 
 def test_shared_multinomial_objective_roundtrip(tmp_path):
     from sklearn.datasets import load_iris
-    from cerm import CERMClassifier, SharedFiniteStateProgram
+    from cerm import SharedFiniteStateProgram
+    from cerm.legacy import CERMClassifier
 
     X, y = load_iris(return_X_y=True)
     model = CERMClassifier(
@@ -164,7 +166,7 @@ def test_shared_multinomial_objective_roundtrip(tmp_path):
 
 
 def test_shared_multiclass_objective_validation():
-    from cerm import CERMClassifier
+    from cerm.legacy import CERMClassifier
 
     with pytest.raises(ValueError, match="shared_multiclass_objective"):
         CERMClassifier(shared_multiclass_objective="invalid").fit(
@@ -175,7 +177,8 @@ def test_shared_multiclass_objective_validation():
 
 def test_shared_auto_multiclass_objective_selects_and_roundtrips(tmp_path):
     from sklearn.datasets import load_wine
-    from cerm import CERMClassifier, SharedFiniteStateProgram
+    from cerm import SharedFiniteStateProgram
+    from cerm.legacy import CERMClassifier
 
     X, y = load_wine(return_X_y=True)
     model = CERMClassifier(

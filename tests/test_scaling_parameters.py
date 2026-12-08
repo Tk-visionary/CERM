@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from sklearn.datasets import load_breast_cancer, make_classification
 
-from cerm import CERMClassifier
+from cerm.legacy import CERMClassifier
 
 
 def _data():

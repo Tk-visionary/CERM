@@ -5,20 +5,8 @@ import pandas as pd
 import pytest
 from sklearn.datasets import make_classification, make_regression
 
-from cerm import (
-    CERMAliasConflictError,
-    CERMClassifier,
-    CERMDataSchemaError,
-    CERMGeneralizedRegressor,
-    CERMParameterError,
-    CERMRegressor,
-    CERMRidgeRegressor,
-    CERMResourceLimitError,
-    feature_table,
-    inspect_model,
-    interaction_table,
-    model_summary,
-)
+from cerm import CERMAliasConflictError, CERMDataSchemaError, CERMGeneralizedRegressor, CERMParameterError, CERMRidgeRegressor, CERMResourceLimitError, feature_table, inspect_model, interaction_table, model_summary
+from cerm.legacy import CERMClassifier, CERMRegressor
 from cerm.params import resolve_semantic_alias
 
 

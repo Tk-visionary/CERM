@@ -3,7 +3,8 @@ from __future__ import annotations
 import pandas as pd
 from sklearn.datasets import make_classification
 
-from cerm import CERMClassifier, inspect_model, structure_table
+from cerm import inspect_model, structure_table
+from cerm.legacy import CERMClassifier
 
 
 def test_structure_table_combines_main_and_interaction_views():

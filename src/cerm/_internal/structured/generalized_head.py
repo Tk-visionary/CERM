@@ -11,11 +11,12 @@ import numpy as np
 from scipy.optimize import minimize
 from sklearn.exceptions import ConvergenceWarning
 from .losses import (
-    MultiSquaredLoss, TweedieLoss, QuantileLoss,
+    MultiSquaredLoss, SquaredLoss, BinaryLogisticLoss, TweedieLoss, QuantileLoss,
     HuberLoss, SoftmaxLoss, IndependentLogisticLoss, DifferentiableLoss,
 )
 from .optimizers import fit_coefficients, solve_moments
 from .linear_algebra import chol, inv
+from .weights import WeightedLoss, weighted_quantile
 
 
 def fit_gradient(loss: DifferentiableLoss, A, y, pen, maxiter=1000):
@@ -48,7 +49,7 @@ def fit_gradient(loss: DifferentiableLoss, A, y, pen, maxiter=1000):
                    iterations=int(res.nit), gradient_inf=gm, objective=value)
 
 
-def fit_quantile(A, y, pen, tau, maxiter=6000, gram=None):
+def fit_quantile(A, y, pen, tau, maxiter=6000, gram=None, sample_weight=None):
     """ADMM for min sum pinball(y-A b)+.5 b'Lambda b.
 
     Split e=y-A b, use the exact asymmetric soft-threshold prox.
@@ -59,7 +60,8 @@ def fit_quantile(A, y, pen, tau, maxiter=6000, gram=None):
     G = A.T@A if gram is None else gram
     rho = 1./max(float(np.std(y)), .1)
     rho = float(np.clip(rho, 1e-3, 1e3))
-    b = np.zeros(p); b[0] = np.quantile(y, tau)
+    b = np.zeros(p); b[0] = np.quantile(y, tau) if sample_weight is None else weighted_quantile(y,sample_weight,tau)
+    prox_weight = 1. if sample_weight is None else sample_weight
     e = y-A@b
     u = np.zeros(n)
     L = chol(rho*G+np.diag(pen))
@@ -70,7 +72,7 @@ def fit_quantile(A, y, pen, tau, maxiter=6000, gram=None):
         ab = A@b
         old = e
         t = y-ab+u
-        e = np.maximum(t-tau/rho, 0.)+np.minimum(t+(1-tau)/rho, 0.)
+        e = np.maximum(t-prox_weight*tau/rho, 0.)+np.minimum(t+prox_weight*(1-tau)/rho, 0.)
         r = y-ab-e
         u += r
         primal = float(np.linalg.norm(r))
@@ -96,26 +98,31 @@ def fit_quantile(A, y, pen, tau, maxiter=6000, gram=None):
         warnings.warn("Structured quantile ADMM reached its iteration limit",
                       ConvergenceWarning, stacklevel=2)
     loss = QuantileLoss(tau)
+    if sample_weight is not None:
+        loss = WeightedLoss(loss,sample_weight)
     return b, dict(solver="pinball_admm", converged=converged, iterations=it,
                    primal_residual=primal, dual_residual=dual,
                    primal_tolerance=ep, dual_tolerance=ed,
                    objective=loss.value(y,A@b)+.5*float((pen*b)@b))
 
 
-def fit_head(loss, A, y, pen):
+def fit_head(loss, A, y, pen, sample_weight=None):
     """Dispatch by mathematical loss structure, not public estimator."""
     if isinstance(loss, QuantileLoss):
-        return fit_quantile(A, y, pen, loss.tau)
-    if isinstance(loss, MultiSquaredLoss):
-        b = solve_moments(A.T@A, A.T@y, pen)
-        g = A.T@(A@b-y)+pen[:,None]*b
+        return fit_quantile(A, y, pen, loss.tau, sample_weight=sample_weight)
+    if isinstance(loss, (MultiSquaredLoss,SquaredLoss)):
+        WA = A if sample_weight is None else sample_weight[:,None]*A
+        b = solve_moments(A.T@WA, WA.T@y, pen)
+        pp = pen if y.ndim==1 else pen[:,None]
+        g = WA.T@(A@b-y)+pp*b
         return b, dict(solver="shared_quadratic", converged=True,
                        gradient_inf=float(np.max(abs(g))))
-    if isinstance(loss, TweedieLoss):
+    objective = loss if sample_weight is None else WeightedLoss(loss,sample_weight)
+    if isinstance(loss, (TweedieLoss,BinaryLogisticLoss)):
         stats = {}
-        b = fit_coefficients(loss, A, y, pen, solver="newton", stats=stats,
+        b = fit_coefficients(objective, A, y, pen, solver="newton", stats=stats,
                              maxiter=100)
-        r, _ = loss.newton_terms(y,A@b)
+        r, _ = objective.newton_terms(y,A@b)
         gm = float(np.max(abs(A.T@r-pen*b)))
         if not np.isfinite(b).all() or not np.isfinite(gm):
             raise FloatingPointError("Nonfinite GLM coefficients or gradient")
@@ -123,16 +130,16 @@ def fit_head(loss, A, y, pen):
             # Robust standard optimizer fallback for difficult GLM fits.
             # The gradient remains the derivative of the exact objective.
             class GradientLoss:
-                pointwise = staticmethod(loss.pointwise)
-                value = staticmethod(loss.value)
-                initial_intercept = staticmethod(loss.initial_intercept)
-                response = staticmethod(loss.response)
-                negative_gradient = staticmethod(lambda y,f: loss.newton_terms(y,f)[0])
+                pointwise = staticmethod(objective.pointwise)
+                value = staticmethod(objective.value)
+                initial_intercept = staticmethod(objective.initial_intercept)
+                response = staticmethod(objective.response)
+                negative_gradient = staticmethod(lambda y,f: objective.newton_terms(y,f)[0])
             b, diag = fit_gradient(GradientLoss(), A, y, pen)
             diag["fallback_from"] = "adaptive_newton"
             return b, diag
         return b, dict(solver="adaptive_newton", converged=True,
                        gradient_inf=gm, iterations=stats.get("iterations",0))
     if isinstance(loss, (HuberLoss, SoftmaxLoss, IndependentLogisticLoss)):
-        return fit_gradient(loss, A, y, pen)
+        return fit_gradient(objective, A, y, pen)
     raise ValueError("Unsupported generalized head")

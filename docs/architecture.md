@@ -1,129 +1,89 @@
-# Architecture
+# Structured architecture and algorithms
 
-CERM separates four concerns.
+The primary engine separates input adaptation, function representation,
+loss definitions and coefficient optimization. Legacy finite-state and
+fused estimators are no longer the default.
 
-1. **Typed adaptation** converts numerical, missing, nominal, and embedding
-   inputs into continuous columns and finite states.
-2. **Semantic learning** fits task-specific programs. Binary classification
-   uses a hierarchical quotient model with main, pair and conditional block
-   operators; default regression uses a finite-state mean and a gated
-   residual-distribution correction.
-3. **Program optimization** applies exact table composition, factorization,
-   CSE, dead-term removal, and dense/mapped/sparse representation selection.
-4. **Backend lowering** produces optimized NumPy evaluation or specialized
-   native code.
+## Input representation
 
-`CERMClassifier.predict_proba` uses the exact optimized graph by default. The
-semantic program is retained as `program_`, so compiler choices do not overwrite
-or redefine the learned statistical model.
+The adapter passes finite numeric input through unchanged. It learns
+training medians for missing numeric entries and an indicator when
+missingness was observed. A categorical column has at most 16
+frequency-ranked levels plus other and missing states. No target encoding
+or inference-time fitting is used. The resulting design is limited to
+64 input features; missing/category expansion is counted in that limit.
 
-For the supported classifier compilation paths, approximate dtypes are
-separate deployment decisions:
+## Scalar squared regression: Stage182
 
-- float64: exact reference lowering;
-- float32: calibrated approximate lowering;
-- int16: per-table symmetric quantization with an exported probability-error
-  bound.
+The engine selects global and regional functions (raw/rank, hinges,
+spline and interaction shapes). It uses normal-equation statistics and
+Schur elimination for disjoint regions. For root Gram H and local blocks
+D_j, the effective root system subtracts C_j D_j^-1 C_j^T, with
+regularization included in the blocks. Nested linear hats share their
+sufficient moments across resolutions. The adaptive growth uses a fixed
+inner holdout and bounded search budgets.
 
-Finite-state labels are stored with the smallest lossless unsigned width
-(`uint8`, `uint16`, or `uint32`) supported by the fitted cardinality. Native
-direct-state bounds use `uint64_t`; this keeps ordinary binary graphs compact
-without wrapping high-cardinality categorical states.
+Residual correction selects a small bank of metric views and local
+mean/linear neighbor smoothers. The final coefficient solve combines
+ordinary squared loss and a sampled-origin leave-one-out residual
+correction criterion. Training donors are retained. Exact neighbor
+queries have a worst-case quadratic cost, despite sampled screening.
+This is not a formal quasi-linear bound for regression.
 
-## Calibration and training statistics
+## Binary classification: Stage186/188/191
 
-An accepted calibrator is compiled into the semantic coefficients before graph
-optimization. Therefore calibration does not add a runtime operator and exact
-semantic/optimized/native equivalence is preserved.
+The optimized initial compiler reuses the structured dictionary and
+Gram statistics. Bernoulli negative log likelihood fits the coefficients.
+The adaptive Newton method solves the current Hessian system using
+matrix-vector products, reusable SPD preconditioners, Cholesky fallback
+and an actual-objective line search.
 
-The optional training cache stores the selected finite-state matrix and reusable
-gradient/Hessian histograms. It is a training-side artifact and is deliberately
-excluded from semantic export and deployment packages.
+The fixed strategy stops after the initial dictionary. Logistic uses
+conditional spline perturbation and joint head refits. Histogram
+(default) screens one- and two-axis bin functions using residual and
+curvature sums. It solves a small ridge-plus-adjacent-bin-roughness
+Newton system and accepts corrections only when guarded inner
+validation improves. The final selected representation is refit on
+the supplied training data. These selection rules are heuristics.
 
-## Compiled artifact lifecycle
+## Shared reference heads: Stage199 and weighted Stage200
 
-`CompiledProgram.save()` packages the native library, portable adapter IR,
-input schema, class labels, backend metadata, and checksums. Common numeric and
-categorical schemas use pickle-free compiled program v2. `CompiledProgram.load()`
-verifies the package and rebinds the stable C ABI symbol without recompilation.
-Compiled bundle v2 stores a compatible shared adapter once for all heads.
-Embedding adapters or unusual Python category objects can fall back to the
-legacy trusted-joblib v1 format. Compiled packages remain guarded by
-operating-system and machine-architecture metadata.
+All additional loss/output families, and nonuniform weighted scalar
+fits, use one shared structured Recipes dictionary. A standardized
+ridge pilot screens bounded hinge and quadratic candidates by
+aggregate residual signal across outputs (up to 32 additional
+functions, 1024 pilot rows). The final coefficient matrix is p by K.
+For log-link regression log1p(y) is a representation surrogate only.
 
-## Scaling parameter lowering
+For a design A, score F=A B and diagonal penalty Lambda, the objective
+is the sum of per-observation losses plus the quadratic coefficient
+penalty. The weighted path uses sum_i w_i loss_i plus the same
+penalty. Zero-weight rows are excluded from preprocessing and fitting.
+Unit weights retain the original optimized path. Nonuniform weights
+affect ridge pilot, candidate score, actual objective and derivatives;
+rank transforms on positive-weight rows are not weighted quantiles.
 
-The classifier's public scaling controls are lowered before semantic training:
+The private Loss protocol specifies value, pointwise contributions,
+initialization and response mapping. SmoothScalarLoss additionally
+specifies negative gradient and diagonal curvature. The vector
+DifferentiableLoss interface provides exact negative gradients.
+Squared loss uses shared Gram; Logistic/GLM use adaptive Newton.
+Softmax uses exact coupled first derivatives via L-BFGS, not an
+independent-diagonal approximation to its curvature. Quantile ADMM
+uses exact asymmetric soft-thresholding (thresholds scaled by weights),
+primal/dual residual checks and a shared Gram across quantiles.
 
-```text
-raw/adapted features
-    -> deterministic colsample view
-    -> dynamic 4/8/16 state hierarchy from max_bins
-    -> stratified selection-row view from subsample
-    -> candidate selection
-    -> full-row fixed-architecture refit
-    -> semantic/optimized/native programs with the same feature view
-```
+This is a functional reference implementation, not full loss-aware
+hierarchical growth for all tasks. Iteration limits can produce a
+finite approximate result and ConvergenceWarning. The full loss
+gradient, convergence diagnostics and independent solver comparisons
+are covered by tests.
 
-In the classifier's binary scaling path, `n_jobs` controls independent fold or neighbor work. It does not alter the
-order of histogram accumulation inside one model, preserving deterministic
-serial/parallel results in tested paths.
+## Computational scope
 
-Portable categorical mappings use a compact typed parallel-array representation for homogeneous string, integer, Boolean, or floating-point categories. Existing row-wise mapping artifacts remain readable. This keeps the pickle-free runtime format competitive with compressed Python serialization without changing model semantics.
-
-## Shared multi-output representation
-
-The experimental shared path separates a target-neutral finite-state encoder
-from vector-valued output heads. Candidate structures are views over maximal
-encoded column banks. Head fitting is embarrassingly parallel, while validation
-scoring is fused into one sparse matrix multiplication. Portable IR stores flat
-arrays plus offsets, and native lowering emits one multi-output C++ library.
-Default OVR/independent modes remain available when output-specific structure is
-more important than shared execution efficiency.
-
-The opt-in adaptive shared-multiclass path adds a bounded residual basis after
-the base structure is fixed. Each `class_state_delta` node references one
-existing encoder level, raw feature, state, and target class; its lookup is
-masked to that class. The semantic evaluator and native compiler reuse the same
-quantized state value, so no secondary encoder or Python callback enters the
-runtime. Shared finite-state IR v3 stores typed descriptor arrays and packed
-lookup offsets with strict range, shape, finiteness, and class-mask checks.
-
-## Generalized objective backend
-
-Generalized regression separates representation selection from the loss head:
-
-```text
-raw/typed input
-    -> one CERM finite-state representation
-    -> one shared sparse design
-    -> ObjectiveBackend target transform and solver heads
-    -> compact lookup/linear coefficients
-```
-
-The internal `ObjectiveBackend` protocol validates targets, constructs the
-representation target, performs exact offset/exposure transformations, creates
-loss solvers, and applies the inverse link. Multi-quantile heads share the same
-representation and design; only the quantile solver calls are separate. The
-prediction loop preserves the single-head arithmetic order for bitwise equality
-with separately fitted quantile heads before optional non-crossing correction.
-
-Shared multi-output regression uses a different target-reduction contract: a
-weighted PC1 of standardized outputs selects the finite-state representation,
-then one multi-target Ridge head is fitted. Independent output-specific CERM
-models remain the default because a single PC1 representation is not universally
-sufficient.
-
-## Fused residual regression and private interpolation
-
-The default regressor's typed input adapter, mean baseline, threshold head,
-promotion gate and exported prediction program are separate components.
-Optional training backends change candidate execution, not the public
-prediction dtype contract; they need not select a bitwise-identical fitted
-model. See [fused regression](fused_regression.md).
-
-The private interpolation prototype uses local spline supports and
-tensor-product Ridge tables, not the fused residual semantic IR. Its dense
-and matrix-free solvers, certificates and SIMD code are implementation
-experiments, not additional public estimator modes. See
-[interpolation implementation notes](interpolation.md).
+The binary histogram route uses bounded-width row statistics and
+sorting-related preprocessing; at fixed dimension, active width
+and search/iteration budget it avoids pairwise donor search. Active
+Gram construction and factorization still scale with width. Neither
+a uniform polylogarithmic bound in dimension/width nor universal
+generalization improvement is established. See [benchmarks](benchmarking.md).

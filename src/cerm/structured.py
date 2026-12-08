@@ -1,4 +1,4 @@
-"""Structured adaptive estimators for finite numeric tabular data."""
+"""Structured adaptive estimators for numeric and categorical tabular data."""
 from __future__ import annotations
 
 from numbers import Integral
@@ -7,6 +7,8 @@ from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from sklearn.utils.multiclass import check_classification_targets, type_of_target, unique_labels
 from sklearn.utils.validation import check_is_fitted, validate_data
 from threadpoolctl import threadpool_limits
+from ._internal.structured.weights import validate_weights
+from ._internal.structured.input_adapter import InputAdapter, categorical_mask
 
 
 def _check_seed(seed):
@@ -17,7 +19,42 @@ def _check_seed(seed):
 
 def _check_width(X):
     if X.shape[1] > 64:
-        raise ValueError("Structured adaptive estimators currently support at most 64 features")
+        raise ValueError("Structured adaptive estimators currently support at most 64 adapted features")
+
+
+def _fit_input(estimator, X, y, sample_weight, *, regression=False):
+    mask = categorical_mask(X)
+    X, y = validate_data(
+        estimator, X, y, dtype=None, y_numeric=regression,
+        ensure_min_samples=20, copy=True, multi_output=True,
+        ensure_all_finite=False,
+    )
+    w = validate_weights(sample_weight,len(X))
+    original = y
+    if w is not None:
+        keep = w>0
+        if keep.sum()<20:
+            raise ValueError("At least 20 positive-weight training rows are required")
+        X,y,w = X[keep],y[keep],w[keep]
+        if np.all(w==1.):
+            w=None
+    adapter = InputAdapter()
+    A = adapter.fit_transform(X,mask)
+    _check_width(A)
+    return A,y,w,adapter,original
+
+
+def _predict_input(estimator, X):
+    categorical_mask(X)  # also reject duplicate DataFrame columns
+    X = validate_data(estimator,X,reset=False,dtype=None,ensure_all_finite=False)
+    adapter = getattr(estimator,"_input_adapter_",None)
+    # Older structured alpha pickles have no adapter.
+    if adapter is None:
+        A = np.asarray(X,dtype=float)
+        if not np.isfinite(A).all():
+            raise ValueError("Legacy structured models require finite numeric input")
+        return A
+    return adapter.transform(X)
 
 
 class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
@@ -28,9 +65,10 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
     structured Recipes basis with a reference coefficient optimizer. These
     additional paths prioritize correctness and are not performance-tuned.
 
-    Supports finite dense numeric X, 1--64 features, at least 20 rows.
-    No sample weights, offsets, exposures, native categorical handling or
-    portable export. Trusted pickle/joblib persistence only.
+    Supports dense numeric and scalar categorical inputs, up to 64 adapted
+    features, at least 20 effective training rows. Missing numeric entries
+    are imputed from training data. Nonuniform sample weights use the shared
+    reference head. No offsets, exposures, embedding inputs or portable export. Trusted pickle/joblib persistence only.
 
     Parameters
     ----------
@@ -69,16 +107,13 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()
         tags.target_tags.multi_output = True
+        tags.input_tags.allow_nan = True
         return tags
 
-    def fit(self, X, y):
+    def fit(self, X, y, sample_weight=None):
         """Compile the selected representation and refit its coefficients."""
         seed = _check_seed(self.random_state)
-        X, y = validate_data(
-            self, X, y, dtype=np.float64, y_numeric=True, ensure_min_samples=20,
-            copy=True, multi_output=True
-        )
-        _check_width(X)
+        X,y,w,adapter,_ = _fit_input(self,X,y,sample_weight,regression=True)
         y = np.asarray(y, dtype=np.float64).copy()
         if not np.isfinite(y).all():
             raise ValueError("y must be finite")
@@ -89,8 +124,11 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
             raise ValueError("Unknown structured regression loss")
         if y.ndim == 2 and self.loss != "squared":
             raise ValueError("Multi-output targets currently require squared loss")
-        if self.loss != "squared" or y.ndim == 2:
-            return self._fit_reference(X, y, seed)
+        if self.loss != "squared" or y.ndim == 2 or w is not None:
+            result = self._fit_reference(X, y, seed, w)
+            self._input_adapter_ = adapter
+            self.fit_diagnostics_["adapted_features"] = adapter.width
+            return result
         self._quantiles_ = None
         from ._internal.structured.model179 import Model
 
@@ -108,9 +146,11 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
                 ).fit(X, y)
                 constant = None
         self._engine_ = engine
+        self._input_adapter_ = adapter
         self._constant_ = constant
         self.fit_diagnostics_ = {
             "engine": "structured_stage182",
+            "adapted_features": adapter.width,
             "loss": "squared",
             "coefficient_solver": "quadratic_moments",
             "selected_residual_views": 0 if engine is None else len(engine.recipe),
@@ -118,15 +158,15 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
         }
         return self
 
-    def _fit_reference(self, X, y, seed):
+    def _fit_reference(self, X, y, seed, w=None):
         from ._internal.structured.losses import (
-            HuberLoss, QuantileLoss, TweedieLoss, MultiSquaredLoss,
+            HuberLoss, QuantileLoss, TweedieLoss, MultiSquaredLoss, SQUARED,
         )
         from ._internal.structured.reference_heads import ReferenceHeads
 
         qs = None
         if self.loss == "squared":
-            objective = MultiSquaredLoss()
+            objective = MultiSquaredLoss() if y.ndim==2 else SQUARED
         elif self.loss == "huber":
             delta = float(self.huber_delta)
             if not np.isfinite(delta) or delta <= 0:
@@ -157,13 +197,13 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
             objective = TweedieLoss(power)
 
         with threadpool_limits(limits=1):
-            engine = ReferenceHeads(objective, seed, qs, self.non_crossing).fit(X, y)
+            engine = ReferenceHeads(objective, seed, qs, self.non_crossing).fit(X, y, w)
         self._engine_ = engine
         self._constant_ = None
         self._quantiles_ = qs
         self.fit_diagnostics_ = {
             "engine": "structured_shared_reference",
-            "loss": "multi_squared" if self.loss == "squared" else self.loss,
+            "loss": "multi_squared" if self.loss == "squared" and y.ndim==2 else self.loss,
             "coefficient_solver": engine.diagnostics["solver"],
             **engine.diagnostics,
         }
@@ -172,7 +212,7 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
     def predict(self, X):
         """Evaluate the fitted function without any coefficient refitting."""
         check_is_fitted(self, "_engine_")
-        X = validate_data(self, X, reset=False, dtype=np.float64)
+        X = _predict_input(self,X)
         if self._engine_ is None:
             return np.full(len(X), self._constant_)
         with threadpool_limits(limits=1):
@@ -200,10 +240,12 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
     The binary strategy option does not change the vector reference route.
     Those new routes are functional prototypes, not optimized equivalents.
 
-    Finite dense numeric X, 1--64 features, at least 20 rows. Binary needs
+    Dense numeric/categorical X, up to 64 adapted features, at least 20
+    effective training rows. Binary needs
     at least two observations per class. Multilabel accepts a dense
     two-dimensional 0/1 indicator matrix, including constant labels.
-    No sample weights, missing values or categorical encoding. Trusted
+    Nonuniform weights use the shared reference head. Missing values and
+    scalar categories are adapted from training data. Trusted
     pickle/joblib only; no portable/native export.
 
     Parameters
@@ -224,16 +266,16 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
         tags.classifier_tags.multi_class = True
         tags.classifier_tags.multi_label = True
         tags.target_tags.multi_output = True
+        tags.input_tags.allow_nan = True
         return tags
 
-    def fit(self, X, y):
+    def fit(self, X, y, sample_weight=None):
         """Select and fit a structured classification head."""
         seed = _check_seed(self.random_state)
         if self.strategy not in ("histogram", "fixed", "logistic"):
             raise ValueError("strategy must be 'histogram', 'fixed' or 'logistic'")
-        X, y = validate_data(self, X, y, dtype=np.float64, ensure_min_samples=20,
-                             copy=True, multi_output=True)
-        _check_width(X)
+        X,y,w,adapter,original = _fit_input(self,X,y,sample_weight)
+        check_classification_targets(original)
         if y.ndim == 2 and y.shape[1] == 1:
             y = y[:, 0]
         check_classification_targets(y)
@@ -241,17 +283,32 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
         if y.ndim == 2:
             if kind != "multilabel-indicator" or not np.isin(y, (0, 1)).all():
                 raise ValueError("Expected dense 0/1 multilabel indicators")
-            return self._fit_vector(X, y.astype(float), np.arange(y.shape[1]), seed, "multilabel")
+            if not np.isin(original,(0,1)).all():
+                raise ValueError("Expected dense 0/1 multilabel indicators")
+            result = self._fit_vector(X, y.astype(float), np.arange(y.shape[1]), seed, "multilabel", w)
+            self._input_adapter_ = adapter
+            self.fit_diagnostics_["adapted_features"] = adapter.width
+            return result
         if kind not in ("binary", "multiclass"):
             raise ValueError("Expected binary or multiclass labels")
         classes = unique_labels(y)
         if len(classes) < 2:
             raise ValueError("CERMAdaptiveClassifier requires at least two classes")
+        if len(unique_labels(np.asarray(original).reshape(-1)))!=len(classes):
+            raise ValueError("Every class requires positive total sample weight")
         if len(classes) > 2:
             target = np.zeros((len(y), len(classes)))
             target[np.arange(len(y)), np.searchsorted(classes,y)] = 1.
-            return self._fit_vector(X, target, classes, seed, "multiclass")
+            result = self._fit_vector(X, target, classes, seed, "multiclass", w)
+            self._input_adapter_ = adapter
+            self.fit_diagnostics_["adapted_features"] = adapter.width
+            return result
         target = (y == classes[1]).astype(float)
+        if w is not None:
+            result = self._fit_vector(X, target, classes, seed, "binary_reference", w)
+            self._input_adapter_ = adapter
+            self.fit_diagnostics_["adapted_features"] = adapter.width
+            return result
         if min(target.sum(), len(target) - target.sum()) < 2:
             raise ValueError("Each class needs at least two training observations")
         from ._internal.structured.model187 import AdaptiveBinary
@@ -267,8 +324,10 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
         self.classes_ = classes
         self._task_ = "binary"
         self._engine_ = engine
+        self._input_adapter_ = adapter
         self.fit_diagnostics_ = {
             "engine": "structured_binary",
+            "adapted_features": adapter.width,
             "loss": "binary_logistic",
             "coefficient_solver": "adaptive_newton",
             "strategy": self.strategy,
@@ -279,12 +338,13 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
         }
         return self
 
-    def _fit_vector(self, X, target, classes, seed, task):
-        from ._internal.structured.losses import SoftmaxLoss, IndependentLogisticLoss
+    def _fit_vector(self, X, target, classes, seed, task, w=None):
+        from ._internal.structured.losses import SoftmaxLoss, IndependentLogisticLoss, LOGISTIC
         from ._internal.structured.reference_heads import ReferenceHeads
-        objective = SoftmaxLoss() if task == "multiclass" else IndependentLogisticLoss()
+        objective = (SoftmaxLoss() if task == "multiclass" else LOGISTIC
+                     if task == "binary_reference" else IndependentLogisticLoss())
         with threadpool_limits(limits=1):
-            engine = ReferenceHeads(objective, seed).fit(X, target)
+            engine = ReferenceHeads(objective, seed).fit(X, target, w)
         self.classes_ = classes
         self._task_ = task
         self._engine_ = engine
@@ -292,7 +352,8 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
             "engine": "structured_shared_reference",
             "strategy": "shared_basis",
             "requested_binary_strategy": self.strategy,
-            "loss": "softmax" if task == "multiclass" else "multilabel_logistic",
+            "loss": ("softmax" if task == "multiclass" else "binary_logistic"
+                     if task == "binary_reference" else "multilabel_logistic"),
             "coefficient_solver": engine.diagnostics["solver"],
             **engine.diagnostics,
         }
@@ -301,12 +362,15 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
     def predict_proba(self, X):
         """Class probabilities, or positive probability per multilabel column."""
         check_is_fitted(self, "_engine_")
-        X = validate_data(self, X, reset=False, dtype=np.float64)
+        X = _predict_input(self,X)
         task = getattr(self, "_task_", "binary")
         with threadpool_limits(limits=1):
             if task == "binary":
                 return self._engine_.predict_proba(X)
             p = self._engine_.predict(X)
+            if task == "binary_reference":
+                p = np.clip(p,1e-7,1-1e-7)
+                return np.column_stack([1-p,p])
             if task == "multilabel":
                 return np.clip(p, 1e-7, 1-1e-7)
             return p
@@ -323,10 +387,19 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
         check_is_fitted(self, "_engine_")
         task = getattr(self, "_task_", "binary")
         if task == "multiclass":
-            X = validate_data(self, X, reset=False, dtype=np.float64)
+            X = _predict_input(self,X)
             with threadpool_limits(limits=1):
                 return self._engine_.raw(X)
         p = self.predict_proba(X)
         if task == "multilabel":
             return np.log(p)-np.log1p(-p)
         return np.log(p[:, 1]) - np.log(p[:, 0])
+
+
+
+class CERMRegressor(CERMStructuredRegressor):
+    """Default CERM regressor using the structured adaptive engine."""
+
+
+class CERMClassifier(CERMAdaptiveClassifier):
+    """Default CERM classifier using the structured adaptive engine."""

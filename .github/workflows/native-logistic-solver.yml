@@ -1,16 +1,6 @@
-name: Native logistic solver
+name: Legacy native logistic solver
 
 on:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "src/cerm/_compat/sklearn.py"
-      - "src/cerm/_internal/cerm_training_core_runtime.py"
-      - "src/cerm/_internal/native/**"
-      - "scripts/build_training_core_prebuilt.py"
-      - "tests/test_native_logistic_solver.py"
-      - ".github/workflows/native-logistic-solver.yml"
   workflow_dispatch:
 
 permissions:
