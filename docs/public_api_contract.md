@@ -139,6 +139,38 @@ Constructor: `CERMAdaptiveRegressor(*, local_refinement=False, max_regions=256, 
 | `score(X, y, sample_weight=None)` | method | Evaluate the sklearn estimator score (classification accuracy or regression R2). |
 | `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
 
+## `CERMStructuredRegressor`
+
+Alpha Stage182 structured regression with adaptive residual correction.
+
+Constructor: `CERMStructuredRegressor(*, random_state=0)`
+
+| Member | Kind | Contract |
+|---|---|---|
+| `fit(X, y)` | method | Learn fitted state from X and y; weights/options are task-specific. |
+| `get_metadata_routing()` | method | Return sklearn metadata routing configuration. |
+| `get_params(deep=True)` | method | Return the cloneable constructor configuration. |
+| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
+| `score(X, y, sample_weight=None)` | method | Evaluate the sklearn estimator score (classification accuracy or regression R2). |
+| `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
+
+## `CERMAdaptiveClassifier`
+
+Alpha structured binary classification with fixed, histogram or logistic strategies.
+
+Constructor: `CERMAdaptiveClassifier(*, strategy='histogram', random_state=0)`
+
+| Member | Kind | Contract |
+|---|---|---|
+| `decision_function(X)` | method | Return logits/scores for classification or mean predictions for regression. |
+| `fit(X, y)` | method | Learn fitted state from X and y; weights/options are task-specific. |
+| `get_metadata_routing()` | method | Return sklearn metadata routing configuration. |
+| `get_params(deep=True)` | method | Return the cloneable constructor configuration. |
+| `predict(X)` | method | Predict labels or continuous outputs according to the fitted task. |
+| `predict_proba(X)` | method | Return class or per-label probabilities according to the task. |
+| `score(X, y, sample_weight=None)` | method | Evaluate the sklearn estimator score (classification accuracy or regression R2). |
+| `set_params(**params)` | method | Update constructor configuration; refit before relying on predictions. |
+
 ## `CERMFusedRegressor`
 
 Explicit compatibility name for fused residual V2.

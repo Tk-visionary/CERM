@@ -131,6 +131,22 @@ fused V2 before it became the default.
 count-family losses. Multilabel and multi-output targets use dedicated
 estimators. See [task support](docs/tasks.md).
 
+### Structured adaptive models (alpha)
+
+For finite dense numeric tables, the newer research-backed structured
+estimators are available as explicit opt-in alternatives. The established
+`CERMRegressor` and `CERMClassifier` defaults are unchanged.
+
+```python
+from cerm import CERMStructuredRegressor, CERMAdaptiveClassifier
+
+structured_regressor = CERMStructuredRegressor(random_state=42)
+adaptive_classifier = CERMAdaptiveClassifier(strategy="histogram", random_state=42)
+```
+
+See [structured adaptive regression and classification](docs/structured_adaptive.md)
+for usage, alternative strategies, validation results and limitations.
+
 ### Adaptive perturbation regression (new alpha estimator)
 
 `CERMAdaptiveRegressor` is a separate, numeric-only model with a jointly

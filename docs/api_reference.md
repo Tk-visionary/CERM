@@ -45,6 +45,13 @@ representation is experimental and opt-in.
 Common methods include `fit`, `predict`, `predict_proba`, `decision_function`,
 `get_params`, `set_params`, `save`, `export`, and `compile_native`.
 
+### `CERMStructuredRegressor` and `CERMAdaptiveClassifier`
+
+Alpha opt-in structured engines for finite dense numeric regression and
+binary classification. See [structured adaptive models](structured_adaptive.md).
+They preserve the established estimators and do not expose portable export,
+sample weighting, or typed input adaptation.
+
 ### `CERMAdaptiveRegressor`
 
 Separate alpha numeric regression estimator. Supports `fit(X, y)`,

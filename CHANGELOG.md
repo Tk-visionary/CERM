@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add opt-in `CERMStructuredRegressor` (Stage182) and
+  `CERMAdaptiveClassifier` (Stage186/188 and Stage191 histogram correction).
+- Share structured basis compilation, conditional statistics and optional
+  native kernels with portable NumPy/SciPy fallbacks. Retain fixed-basis
+  and logistic-perturbation binary strategies.
+- Preserve existing estimator defaults, typed-input and export contracts.
+
 - Add a separate alpha `CERMAdaptiveRegressor` with a jointly fitted spline
   and projection backbone, gated donor correction, optional progressive local
   refinement, and private optional native kernels with Python fallback.

@@ -25,3 +25,5 @@ global-exclude __pycache__
 global-exclude .DS_Store
 
 recursive-include src/cerm/_internal/perturbation *.c
+
+recursive-include src/cerm/_internal/structured *.c
