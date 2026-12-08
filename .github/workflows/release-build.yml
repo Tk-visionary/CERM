@@ -81,4 +81,4 @@ jobs:
         run: |
           test "$(find dist -maxdepth 1 -name '*.whl' | wc -l | tr -d ' ')" -eq 1
           test "$(find dist -maxdepth 1 -name '*.tar.gz' | wc -l | tr -d ' ')" -eq 1
-      - uses: pypa/gh-action-pypi-publish@v1.14.2
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
