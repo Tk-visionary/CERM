@@ -1,4 +1,4 @@
-# Structured adaptive regression and binary classification
+# Structured adaptive regression and classification
 
 These alpha models are opt-in alternatives for finite, dense numeric tables.
 They use the newer structured representation research rather than replacing
@@ -27,18 +27,20 @@ perturbed_classifier = CERMAdaptiveClassifier(strategy="logistic", random_state=
 
 Use a pipeline to encode categorical features or impute missing values before
 these estimators. Each accepts 20 or more training observations and up to 64
-finite numeric features. Classification requires exactly two distinct labels
-with at least two samples of each. Use the established CERMClassifier for
-multiclass or weighted classification and the established CERMRegressor for
-typed, weighted or exportable regression. Both new estimators support clone,
-fit, predict and sklearn scoring; the classifier supports probabilities and
-binary log odds. Their fitted state can be saved using trusted pickle/joblib.
-They do not support portable program export, compiled deployment, sample
-weights or multi-output training.
+finite numeric features. Binary classification requires two distinct labels
+with at least two samples of each. The classifier also accepts multiclass
+labels and dense multilabel indicator matrices. Multi-output squared
+regression and the additional regression losses below are reference paths.
+Use the established estimators for typed, weighted or exportable models.
+Both structured estimators support clone, fit, predict and sklearn scoring.
+Their fitted state can be saved using trusted pickle/joblib; compatibility
+of serialized objects across alpha versions is not promised. Portable
+export, compiled deployment, sample weights, offsets and exposure are
+not supported.
 
 ## Algorithms and choices
 
-The Stage182 regressor expands a global and regional function dictionary
+The single-output squared-loss Stage182 regressor expands a global and regional function dictionary
 using conditional Gram statistics, sparse nested hat moments and Schur
 solves. It selects residual correction views on the training holdout and
 refines coefficients using a sampled-origin leave-one-out smoother.
@@ -132,15 +134,93 @@ convergence guarantee.
   Stage188 Newton/PCG and direct fallback routes use the common loss
   interface. Stage191 keeps its specialized sparse bin-moment step and
   its historical floating-point curvature convention.
-- The generic scalar coefficient solver is also tested using a test-only
-  Poisson loss implementation against an independent BFGS solve. This does
-  not expose a new Poisson estimator or establish its predictive quality.
+- Huber, log-link Poisson/Gamma/Tweedie, pinball quantile, coupled Softmax,
+  independent multilabel logistic and multi-output squared losses now have
+  working reference coefficient backends. The first derivative interface
+  covers Huber and vector objectives; no diagonal approximation of the
+  coupled Softmax Hessian is used.
 
 The basis compiler and structure-selection policy remain specialized:
 the binary initial compiler still uses its squared-loss warm start.
 Regression retains its residual donor correction. The unified layer does
-not replace these with a single dense solver. Future coupled-output losses
-(such as softmax) need block curvature actions and a vector-head solver;
-multilabel/multi-output, nonsmooth quantile optimization, sample weights,
-offsets and categorical preprocessing are separate migration steps.
-Existing public constructors and legacy estimators are unchanged.
+not replace these with a single dense solver. The additional loss families
+below use a simpler shared-basis reference compiler. Loss-aware adaptive
+structure selection, block curvature actions for Softmax, sample weights,
+offsets and categorical preprocessing remain migration steps. Existing
+legacy estimators and the default scalar squared/binary paths are retained.
+
+
+## Reference generalized and shared-output heads (Stage199)
+
+```python
+from cerm import CERMStructuredRegressor, CERMAdaptiveClassifier
+
+robust = CERMStructuredRegressor(loss="huber", huber_delta=1.0)
+upper = CERMStructuredRegressor(loss="quantile", quantile=0.9)
+interval = CERMStructuredRegressor(loss="multi_quantile", quantiles=(0.1, 0.5, 0.9))
+count = CERMStructuredRegressor(loss="poisson")
+positive = CERMStructuredRegressor(loss="gamma")
+compound = CERMStructuredRegressor(loss="tweedie", tweedie_power=1.5)
+
+# X is a numeric training matrix with at least two feature columns.
+import numpy as np
+
+y_classes = np.digitize(X[:, 0], [-0.5, 0.5])
+Y_binary_indicators = np.column_stack([X[:, 0] > 0, X[:, 1] > 0]).astype(int)
+Y_continuous = np.column_stack([X[:, 0] + X[:, 1], X[:, 0] ** 2])
+multiclass = CERMAdaptiveClassifier().fit(X, y_classes)
+multilabel = CERMAdaptiveClassifier().fit(X, Y_binary_indicators)
+multioutput = CERMStructuredRegressor().fit(X, Y_continuous)
+```
+
+A single shared design is built using the structured Recipes grammar
+(raw/rank features, hinges and quadratic interactions). A standardized
+multi-output ridge pilot screens a bounded pool by the aggregate residual
+signal across outputs. At most 32 extra recipes are selected from up to
+1024 training pilot rows. The final coefficient matrix is p-by-K; there
+is no independent CERM representation fit for every output. Scalar
+log-link losses use log1p(y) only for representation screening, not for
+the optimized likelihood. The new compiler is deliberately simpler than
+Stage182/188/191: it does not yet perform their regional refinement or
+loss-specific adaptive function growth. All rows supplied to fit are
+training rows; no validation/test labels enter the fit.
+
+| Task | Reference coefficient solver |
+| --- | --- |
+| Huber | Exact gradient L-BFGS; delta in original target units |
+| Quantile | ADMM on nonsmooth pinball plus diagonal ridge |
+| Multi-quantile | One ADMM head per quantile, one shared basis and Gram |
+| Poisson, Gamma, Tweedie | Log link and exact derivative adaptive Newton with direct/gradient fallback |
+| Multiclass | Joint Softmax negative log likelihood, L-BFGS |
+| Multilabel | Sum of independent Bernoulli log likelihoods on shared coefficients, L-BFGS |
+| Multi-output squared | One Gram factorization, multiple right-hand sides |
+
+The reference heads currently use a fixed diagonal ridge of 0.5 on
+non-intercept coefficients and 1e-6 on intercepts. Huber uses a fixed
+absolute delta (not the older generalized estimator's scale-relative
+epsilon). Poisson and compound Tweedie allow nonnegative real targets,
+including zero; Gamma requires strictly positive targets. Tweedie powers
+are restricted to [1, 2]. Predictions use a log link with an exponent
+range safeguard; the fitted objective itself is not clipped.
+Multi-quantile prediction is (n_samples, n_quantiles) in increasing
+quantile order; optional cumulative maximum enforces noncrossing at
+prediction time, not through a jointly constrained training problem.
+Its score is negative average pinball loss; other regression scores are
+R2. Multi-output targets are supported for squared regression only.
+
+For multiclass, predict_proba is a normalized class-probability matrix
+in classes_ order. For multilabel, predict_proba returns positive-class
+probabilities per label column (not a row-normalized distribution);
+predict thresholds at 0.5, and score is subset accuracy. Constant label
+columns are allowed. Multiclass/multilabel dispatch to the reference
+head independent of the binary strategy constructor option. The actual
+route is reported as shared_basis in fit_diagnostics_.
+
+Convergence diagnostics are stored in fit_diagnostics_; an iteration
+limit may return a finite approximate solution with ConvergenceWarning.
+Nonsmooth ADMM checks primal and dual residuals. Full vector curvature,
+multi-quantile joint training, automatic regularization selection,
+native/portable export, sample weights, offsets/exposure, typed inputs,
+conditional residual distributions, and equal-budget accuracy/speed
+benchmarks remain future work. These are initial functional alternatives,
+not proven replacements for the legacy engines.

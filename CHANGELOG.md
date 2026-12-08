@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Extend the opt-in structured regressors/classifiers to generalized losses,
+  multiclass, multilabel and multi-output squared regression via shared-basis
+  reference heads. Retain original scalar squared and binary routes.
+
 - Share private structured squared/logistic loss contracts, coefficient solvers,
   active-space linear algebra and regional moment elimination. Preserve
   Stage182/188/191 selection and public estimator behavior.

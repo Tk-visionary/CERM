@@ -160,3 +160,13 @@ regression export remain future work.
 independent multilabel classification. Weighted shared-output public APIs remain
 conservative even though common weighted representation primitives are now
 available internally.
+
+
+## Structured reference task extensions
+
+The opt-in structured family now includes Huber, quantile, multi-quantile,
+Poisson, Gamma, Tweedie, multi-output squared regression, multiclass and
+multilabel heads. See [structured adaptive models](structured_adaptive.md)
+for the Stage199 reference paths and their limitations. The established
+estimator task matrix above continues to apply; the new reference paths
+do not yet replace legacy weighting, typed input or deployment support.
