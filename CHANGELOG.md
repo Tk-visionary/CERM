@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add experimental multiclass contrast Newton-PCG with a shared
+  feature Gram and exact coupled softmax Hessian actions, and separate
+  validation-gated adaptive ridge/local span synthesis. Reuse existing
+  portable v1 instructions and omit unused zero-coefficient centers.
+  The original default path remains unchanged.
+
 - Add experimental feature-space preconditioned Huber, joint softmax
   and multilabel coefficient optimization, preserving the original
   loss and ridge objective. Separately opt in to guarded loss-adapted

@@ -129,3 +129,30 @@ prediction accuracy and increase training cost. The inner holdout
 controls acceptance, not an out-of-sample guarantee. Use both flags
 when experimenting with Huber enrichment. The two flags default off;
 no portable format or public signature changes are required.
+
+
+## Experimental multiclass optimization and local structure (Stage210)
+
+Enable the shared-curvature Newton-PCG coefficient solver:
+
+```bash
+CERM_HEAD_209=1 CERM_MULTICLASS_210=newton python train.py
+```
+
+The loss, active dictionary and ridge objective are unchanged. The
+contrast-only L-BFGS control is CERM_MULTICLASS_210=contrast. The
+Newton route is bounded to 256..50000 rows, at most 320 active
+coefficients per class and at most 32 classes, with the established
+preconditioned L-BFGS fallback. Smaller systems retain the original
+route. Sample weights are supported.
+
+Set CERM_MULTICLASS_210=adaptive to also try validation-gated
+regularization and shared local-kernel basis selection for unweighted
+multiclass tasks (at least 256 rows, at most 64 adapted features and
+32 classes, at least four training rows per class). This can change
+the learned representation and prediction accuracy. It may increase
+CPU costs, especially on unoptimized BLAS. The holdout is downstream
+of the outer-training input adapter; it is not independent of wide
+supervised input screening. Rejected proposals fall back to the
+original dictionary and the new coefficient solver. Off by default.
+No public signature or portable format-version change.

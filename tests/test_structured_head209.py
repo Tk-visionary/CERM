@@ -72,6 +72,8 @@ def test_conditional_basis_order_matches_dense_schur_oracle():
 
 
 def test_reference_head_switch_and_portable(monkeypatch,tmp_path):
+    # Isolate this Stage209-specific switch test from the Stage210 CI opt-in.
+    monkeypatch.setenv("CERM_MULTICLASS_210","off")
     rng=np.random.default_rng(20943)
     X=rng.normal(size=(500,6));y=np.digitize(X[:,0]+.5*X[:,1]+rng.normal(size=len(X))*.4,[-.5,.5])
     w=rng.uniform(.2,1.8,len(y))

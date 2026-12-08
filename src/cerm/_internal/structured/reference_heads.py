@@ -22,7 +22,16 @@ class ReferenceHeads:
         signal = np.log1p(y) if isinstance(self.loss,TweedieLoss) else y
         basis = None
         basis_diag = {}
-        if (os.environ.get("CERM_BASIS_209")=="guarded" and
+        mc_mode=os.environ.get("CERM_MULTICLASS_210","off")
+        mc=isinstance(self.loss,SoftmaxLoss) and mc_mode in ("contrast","newton","adaptive")
+        if mc and mc_mode=="adaptive" and sample_weight is None:
+            from .multiclass_basis import fit_adaptive_multiclass
+            selected,basis_diag=fit_adaptive_multiclass(X,y,self.seed)
+            if selected is not None:
+                self.basis,self.beta,self.diagnostics=selected
+                self.diagnostics.update(basis_diag,basis_width=self.basis.width_,weighted=False)
+                return self
+        if (not mc and os.environ.get("CERM_BASIS_209")=="guarded" and
                 sample_weight is None and self.quantiles is None):
             from .guarded_basis import guarded_enrichment
             basis,basis_diag=guarded_enrichment(X,y,self.loss,self.seed)
@@ -35,6 +44,10 @@ class ReferenceHeads:
             self.beta = np.column_stack([b for b,_ in pairs])
             self.diagnostics = dict(solver="pinball_admm", heads=[d for _,d in pairs],
                                     converged=all(d["converged"] for _,d in pairs))
+        elif mc and len(A)>=256 and y.shape[1]<=32:
+            from .multiclass_head import fit_contrast_softmax, fit_newton_softmax
+            solve=fit_contrast_softmax if mc_mode=="contrast" else fit_newton_softmax
+            self.beta,self.diagnostics=solve(A,y,pen,w=sample_weight)
         else:
             self.beta,self.diagnostics = fit_head(self.loss,A,y,pen,sample_weight)
         self.diagnostics.update(basis_diag)

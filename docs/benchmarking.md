@@ -371,3 +371,63 @@ models use existing portable recipes; predictions compare within
 1e-12 in the confirmation script. A later row-major coefficient
 layout fix eliminated the observed 5.55e-16 same-stack portable
 softmax discrepancy without changing the mathematical solution.
+
+
+## Stage210 multiclass structure and solver
+
+Frozen Stage209 archive with its preconditioned solver enabled versus
+independent Stage210 Newton-only and adaptive modes, single thread,
+paired alternating two-repeat process CPU medians. Fixed-budget
+scikit-learn HistGradientBoostingClassifier: max_iter=150,
+learning_rate=.1, max_leaf_nodes=31, min_samples_leaf=20,
+l2_regularization=1, early_stopping=False. This is one untuned GBDT
+baseline, not a CatBoost/XGBoost comparison or a universal ranking.
+
+New public UCI Pendigits (7494/3498 official train/test), Optdigits
+(3823/1797), and Statlog Satimage (4435/2000); source bytes and SHA256
+retained in the VM evidence manifest. Development used only the
+official training partitions. Initial official test evaluation was
+performed after the selection rule was frozen. The subsequent Newton
+and zero-coefficient export changes preserve the objective and
+selection rule; final timing repeats use the same official tests
+and therefore are not a new untouched accuracy panel.
+
+| Official test / OpenBLAS | Stage209 LL | Adaptive LL | HGB LL | Stage209 CPU s | Newton-only CPU s | Adaptive CPU s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pendigits | .113788 | .113348 | .144382 | 4.0076 | .9688 | 3.6146 |
+| Optdigits | .130301 | .130301 | .124166 | 4.3505 | 1.4884 | 2.4433 |
+| Satimage | .284927 | .257191 | .279595 | 2.3546 | .8355 | 3.2072 |
+
+| Panel | Newton-only CPU geometric ratio | Adaptive CPU geometric ratio | Adaptive LL geometric ratio |
+| --- | ---: | ---: | ---: |
+| Official 3, system BLAS | .521973 | 1.444986 | .965193 |
+| Official 3, OpenBLAS | .308458 | .883637 | .965193 |
+| Historical 10, system BLAS | .636478 | 1.332390 | .991818 |
+| Historical 10, OpenBLAS | .505443 | 1.090175 | .991818 |
+
+Historical seeds 21031/21032, iris, wine, digits, red/white wine
+quality (classes with fewer than eight rows excluded for stratified
+splits). Small iris/wine conditions retain old heads; short timing
+ratios are noisy. Adaptive representation accepted 2/3 official
+conditions and 5/10 historical conditions, including ridge-only
+acceptance. Worst historical relative LL deterioration .0161%;
+Newton-only worst relative LL change across both stacks and all
+conditions below 8.5e-7, max probability difference 9.33e-6.
+No Newton fallbacks on these panels. The official test adaptive
+LL geometric ratio versus HGB is .911712, wins 2/3; historical
+wins 7/10, but accuracy can differ (e.g. Satimage adaptive .896
+versus HGB .913; white wine quality HGB much better accuracy).
+No general accuracy dominance claim.
+
+Initial uncompressed projection/tensor and class-pair shape
+experiments had limited success; local radial spans were more
+promising. The initial development-split Pendigits LL improvement
+of about 38% reduced to about .39% on its official test partition.
+Preserve that limitation. The initial adaptive OpenBLAS official
+CPU geomean was about 2.66 times Stage209; Newton-PCG cuts this to
+.884 with the same selected structures and metrics. On system BLAS
+adaptive is still slower. Exported Pendigits/Satimage size changes
+2455559 -> 243499 and 2817001 -> 320459 bytes, respectively; old
+Stage209 v1 reader and current reader agree with training model within
+3.45e-15 on final OpenBLAS official test predictions. All options
+remain experimental and disabled by default.

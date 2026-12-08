@@ -428,3 +428,53 @@ full-training reference basis. There is no outer-test information
 in selection and no universal prediction guarantee. Initial scope:
 unweighted Huber and multi-output squared, moderate dimensions. The
 primitive recipes and portable evaluator are unchanged.
+
+
+## Shared multiclass contrasts and conditional local spans (Stage210)
+
+For a positive diagonal coefficient penalty, the minimizer of the
+joint softmax objective has zero class-common component. An orthonormal
+Helmert basis spans the remaining K-1 class contrasts. Newton-PCG
+applies the exact row class curvature J_i = diag(p_i)-p_i p_i^T to
+a matrix of logit perturbations. No dense (pK)-square Hessian is
+constructed. A shared feature Gram uses trace(J_i)/(K-1), with
+observation weights and a positive numerical floor. Diagonalize
+the average class covariance in the contrast space and factor one
+scaled shared Gram plus the original penalty per class direction.
+These separable factors are preconditioners only. All Hessian actions
+use the actual all-row curvature. Bounded inexact PCG, descent and
+Armijo checks precede an independent original-coordinate gradient
+certificate (infinity norm <= 1e-4). If not met, warm-start the
+established contrast L-BFGS, which has its own reference fallback.
+
+The separate adaptive representation uses a stratified inner holdout.
+A validation temperature diagnostic proposes a single ridge change
+(.1 or 2 instead of .5). A deterministic training-only pilot of at
+most 1024 rows generates two metric families: bounded rank/raw axes
+and up to eight supervised ridge/SVD directions. Residual energy
+weighted farthest-point sampling places up to 48 centers per family.
+Two bandwidth multipliers, with bandwidths grouped by three support
+quantiles, yield at most 192 standardized Gaussian candidates.
+For each of the two local spans (compressed Schur-SVD directions,
+at most min(8,K-1); individual conditional-Schur-selected columns,
+at most 48), share the common-curvature feature factor and cross
+statistics. Let P be the profiled feature correction for a candidate
+span Z. Optimize the actual joint penalized loss in the affine
+subspace beta_new=beta-P gamma, f_new=f+(Z-A P) gamma. The original
+ridge contributes its exact linear and quadratic terms in gamma.
+The curvature used to choose P is a surrogate, not an exact full
+class-coupled profile. Compare heldout losses with the same Stage209
+paired heuristic guard. Only the selected expanded representation
+receives the all-training-row joint refit. Inner-head training is
+bounded to 3072 rows for sufficiently large tables of at most 24
+adapted features. This may change the accepted representation.
+Validation controls selection but is not an out-of-sample guarantee.
+
+The local spans are expressed as existing global vspan instructions
+in the reference engine's design extras. Training and Python inference
+reuse metric coordinate matrices across kernel groups. Export drops
+exact zero coefficients and their unused centers per atom (one center
+per atom in the individual-column arm), retaining the existing
+format v1 and older-reader compatibility. Different floating-point
+summation orders can cause tiny numerical differences. No training
+optimizer is required for portable inference.

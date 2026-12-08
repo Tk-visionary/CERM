@@ -59,7 +59,8 @@ def snapshot(model):
         out.update(engine="constant",constant=model._constant_)
     elif hasattr(e,"basis"):
         out.update(engine="reference", design=dict(grammar=grammar_state(e.basis.grammar),
-                                                    splits=[],local=[],extra=[]),
+                                                    splits=[],local=[],
+                                                    extra=[(-1,r) for r in getattr(e.basis,"local_recipes",())]),
                    beta=e.beta, non_crossing=e.non_crossing,
                    quantiles=e.quantiles)
     elif task is not None:
