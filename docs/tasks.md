@@ -35,3 +35,9 @@ Multi-output intervals support both per-output and simultaneous coverage.
 Reference weighting and known-density-ratio conformal calibration are
 supported; multi-quantile heads cannot be residual-calibrated. See [limitations](limitations.md) for unsupported features
 and [migration](legacy.md) for legacy-only support.
+
+
+All regression losses accept a known additive offset on their link
+scale; Poisson additionally accepts positive exposure. The fitted
+baseline is returned when prediction metadata is omitted. Sample weights
+and residual calibration are compatible with these terms.

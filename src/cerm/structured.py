@@ -9,6 +9,7 @@ from sklearn.utils.validation import check_is_fitted, validate_data
 from threadpoolctl import threadpool_limits
 from ._internal.structured.weights import validate_weights
 from ._internal.structured.input_adapter import InputAdapter, categorical_mask
+from ._internal.structured.known_predictor import LOG_LINK, known_term, prepare_regression, apply_identity
 
 
 def _check_seed(seed):
@@ -84,7 +85,9 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
     effective training rows. Wide adapted tables use bounded supervised
     feature screening and optional residual projections. Missing numeric entries
     are imputed from training data. Nonuniform sample weights use the shared
-    reference head. No offsets, exposures, embedding inputs or portable export. Trusted pickle/joblib persistence only.
+    reference head. Known offsets are supported for all regression losses;
+    positive exposure is supported for Poisson. No embedding inputs or
+    portable export. Trusted pickle/joblib persistence only.
 
     Parameters
     ----------
@@ -126,11 +129,23 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
         tags.input_tags.allow_nan = True
         return tags
 
-    def fit(self, X, y, sample_weight=None):
-        """Compile the selected representation and refit its coefficients."""
+    def fit(self, X, y, sample_weight=None, offset=None, exposure=None):
+        """Fit the regression function with optional known predictor terms.
+
+        Offset is additive on the identity or log-link scale. Exposure
+        is strictly positive and Poisson-only. These terms are not learned
+        features; provide new values at prediction time (default zero
+        offset and unit exposure). Squared multi-output also accepts an
+        observation-by-output offset matrix.
+        """
         seed = _check_seed(self.random_state)
         for name in ("_residual_distribution_","residual_thresholds_","distribution_diagnostics_","_distribution_nonnegative_"):
             self.__dict__.pop(name,None)
+        used_offset = offset is not None
+        used_exposure = exposure is not None
+        if used_offset or used_exposure:
+            y,sample_weight = prepare_regression(self.loss,y,sample_weight,offset,
+                                                exposure,self.tweedie_power)
         X,y,w,adapter,_ = _fit_input(self,X,y,sample_weight,regression=True)
         y = np.asarray(y, dtype=np.float64).copy()
         if not np.isfinite(y).all():
@@ -146,6 +161,7 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
             result = self._fit_reference(X, y, seed, w)
             self._input_adapter_ = adapter
             _input_diagnostics(self, adapter)
+            self._record_known_terms(used_offset,used_exposure,y,w)
             return result
         self._quantiles_ = None
         from ._internal.structured.model179 import Model
@@ -175,7 +191,14 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
             "timing": {} if engine is None else dict(engine.timing),
         }
         _input_diagnostics(self, adapter)
+        self._record_known_terms(used_offset,used_exposure,y,w)
         return self
+
+    def _record_known_terms(self, offset_used, exposure_used, y, w):
+        self._n_regression_outputs_ = y.shape[1] if y.ndim==2 else None
+        self.fit_diagnostics_.update(offset_used=offset_used,
+                                     exposure_used=exposure_used,
+                                     effective_sample_weighted=w is not None)
 
     def _fit_reference(self, X, y, seed, w=None):
         from ._internal.structured.losses import (
@@ -228,24 +251,35 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
         }
         return self
 
-    def predict(self, X):
-        """Evaluate the fitted function without any coefficient refitting."""
+    def predict(self, X, offset=None, exposure=None):
+        """Predict on the response scale with optional new known terms."""
         check_is_fitted(self, "_engine_")
-        return self._predict_adapted(_predict_input(self,X))
+        return self._predict_adapted(_predict_input(self,X),offset,exposure)
 
-    def _predict_adapted(self, A):
+    def _predict_adapted(self, A, offset=None, exposure=None):
+        loss = self.fit_diagnostics_["loss"]
+        outputs = getattr(self,"_n_regression_outputs_",None)
+        # Old fitted alpha multi-output pickles predate this attribute.
+        if loss=="multi_squared" and outputs is None:
+            outputs = self._engine_.beta.shape[1]
+        term = known_term(loss,len(A),offset,exposure,outputs=outputs)
         if self._engine_ is None:
-            return np.full(len(A), self._constant_)
+            return apply_identity(np.full(len(A),self._constant_),term)
         with threadpool_limits(limits=1):
-            return self._engine_.predict(A)
+            if term is not None and loss in LOG_LINK:
+                # Apply before inverse link (not to already clipped means).
+                return self._engine_.loss.response(apply_identity(self._engine_.raw(A),term))
+            return apply_identity(self._engine_.predict(A),term)
 
     def calibrate_distribution(self, X, y, *, conditional=True, calibration_fraction=0.5,
-                               sample_weight=None, weight_mode="reference"):
+                               sample_weight=None, weight_mode="reference",
+                               offset=None, exposure=None):
         """Learn residual distributions and calibrate prediction intervals.
 
         Supply held-out rows independent of point-model training. Scalar
         regression and squared multi-output regression are supported,
-        not multi-quantile heads. The reference/conformal split needs at
+        not multi-quantile heads. Supply calibration offset/exposure on
+        the same response-scale convention as prediction. The reference/conformal split needs at
         least 20 rows per partition. With weight_mode="reference",
         arbitrary sample weights affect only reference distribution
         estimation, not the conformal ranks (including zero-weight rows
@@ -257,7 +291,7 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
         from ._internal.structured.residual_distribution import ResidualDistribution
         from ._internal.structured.vector_distribution import VectorResidualDistribution, observation_weights
         A,full = _predict_input(self,X,return_full=True)
-        f = np.asarray(self._predict_adapted(A),dtype=float)
+        f = np.asarray(self._predict_adapted(A,offset,exposure),dtype=float)
         y = np.asarray(y,dtype=float)
         if y.ndim==2 and y.shape[1]==1 and f.ndim==1:
             y = y[:,0]
@@ -304,14 +338,15 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
                 thresholds = dist.thresholds[0].copy() if scalar else dist.thresholds.copy()
         self._residual_distribution_ = dist
         self.residual_thresholds_ = thresholds
-        self.distribution_diagnostics_ = diagnostics
+        self.distribution_diagnostics_ = dict(diagnostics,offset_used=offset is not None,
+                                              exposure_used=exposure is not None)
         self._distribution_nonnegative_ = positive
         return self
 
-    def _distribution_inputs(self, X):
+    def _distribution_inputs(self, X, offset=None, exposure=None):
         check_is_fitted(self, "_residual_distribution_")
         A,full = _predict_input(self,X,return_full=True)
-        f = self._predict_adapted(A)
+        f = self._predict_adapted(A,offset,exposure)
         dist = self._residual_distribution_
         ff = f[:,None] if f.ndim==1 and hasattr(dist,"n_outputs") else f
         return dist,dist.group_ids(full,ff),f
@@ -326,24 +361,24 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
             raise ValueError("thresholds must be a finite shared grid or an output-by-grid matrix")
         return t
 
-    def predict_residual_cdf(self, X, thresholds=None):
+    def predict_residual_cdf(self, X, thresholds=None, *, offset=None, exposure=None):
         """Signed residual CDF; shape (n,G) or (n,K,G) for K outputs."""
         from ._internal.structured.residual_distribution import _levels
-        dist,g,f = self._distribution_inputs(X)
+        dist,g,f = self._distribution_inputs(X,offset,exposure)
         t = self.residual_thresholds_ if thresholds is None else thresholds
         if not hasattr(dist,"n_outputs"):
             return dist.cdf(g,_levels(t,"thresholds"))
         out = dist.cdf(g,self._distribution_grid(t,dist.n_outputs))
         return out[:,0,:] if f.ndim==1 else out
 
-    def predict_survival(self, X, thresholds=None):
+    def predict_survival(self, X, thresholds=None, *, offset=None, exposure=None):
         """Signed residual survival; one minus the residual CDF."""
-        return 1.-self.predict_residual_cdf(X,thresholds)
+        return 1.-self.predict_residual_cdf(X,thresholds,offset=offset,exposure=exposure)
 
-    def predict_distribution(self, X, thresholds):
+    def predict_distribution(self, X, thresholds, *, offset=None, exposure=None):
         """Response marginal CDFs, on a shared or per-output grid."""
         from ._internal.structured.residual_distribution import _levels
-        dist,g,f = self._distribution_inputs(X)
+        dist,g,f = self._distribution_inputs(X,offset,exposure)
         if not hasattr(dist,"n_outputs"):
             t = _levels(thresholds,"thresholds")
             out = dist.cdf(g,t[None,:]-f[:,None])
@@ -357,9 +392,9 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
             out = np.where(t[None,:,:]<0,0.,out)
         return out[:,0,:] if f.ndim==1 else out
 
-    def predict_quantiles(self, X, quantiles=(0.1,0.5,0.9)):
+    def predict_quantiles(self, X, quantiles=(0.1,0.5,0.9), *, offset=None, exposure=None):
         """Empirical response marginal quantiles, in requested level order."""
-        dist,g,f = self._distribution_inputs(X)
+        dist,g,f = self._distribution_inputs(X,offset,exposure)
         if hasattr(dist,"n_outputs"):
             ff = f[:,None] if f.ndim==1 else f
             p = ff[:,:,None]+dist.quantiles(g,quantiles)
@@ -369,7 +404,8 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
             p = f[:,None]+dist.quantiles(g,quantiles)
         return np.maximum(p,0.) if self._distribution_nonnegative_ else p
 
-    def predict_interval(self, X, coverage=0.9, *, simultaneous=False, test_weight=None):
+    def predict_interval(self, X, coverage=0.9, *, simultaneous=False, test_weight=None,
+                         offset=None, exposure=None):
         """Prediction intervals, shape (n,2) or (n,K,2).
 
         Default coverage is marginal for each output. simultaneous=True
@@ -378,7 +414,7 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
         per-query density ratios in test_weight (same units as calibration).
         Unattainable conformal ranks yield unbounded endpoints.
         """
-        dist,g,f = self._distribution_inputs(X)
+        dist,g,f = self._distribution_inputs(X,offset,exposure)
         if hasattr(dist,"n_outputs"):
             ff = f[:,None] if f.ndim==1 else f
             p = ff[:,:,None]+dist.interval(g,coverage,simultaneous=simultaneous,
@@ -391,13 +427,16 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
             p = f[:,None]+dist.interval(g,coverage)
         return np.maximum(p,0.) if self._distribution_nonnegative_ else p
 
-    def score(self, X, y, sample_weight=None):
+    def score(self, X, y, sample_weight=None, *, offset=None, exposure=None):
         """R2, or negative mean pinball loss for multi-quantile regression."""
         check_is_fitted(self, "_engine_")
         if getattr(self, "_quantiles_", None) is None:
-            return super().score(X, y, sample_weight=sample_weight)
+            if offset is None and exposure is None:
+                return super().score(X, y, sample_weight=sample_weight)
+            from sklearn.metrics import r2_score
+            return r2_score(y,self.predict(X,offset,exposure),sample_weight=sample_weight)
         from sklearn.metrics import mean_pinball_loss
-        p = self.predict(X)
+        p = self.predict(X,offset,exposure)
         return -float(np.mean([
             mean_pinball_loss(y, p[:,j], alpha=tau, sample_weight=sample_weight)
             for j,tau in enumerate(self._quantiles_)

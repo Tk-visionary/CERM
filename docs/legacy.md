@@ -32,7 +32,7 @@ lazily during migration. They are not part of the primary __all__ / star
 import surface. They still use their original engines. New generalized
 and multi-output workflows should use the two primary classes.
 
-The legacy engine is retained temporarily because offsets/exposure,
+The legacy engine is retained temporarily because
 embedding policies, portable/native deployment and advanced compatibility
 are not fully migrated. The new defaults now accept wide dense tables
 and support independent held-out scalar/multi-output residual distribution calibration;

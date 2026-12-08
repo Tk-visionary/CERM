@@ -29,7 +29,12 @@ state may change across releases; use held-out evaluation.
   response law. Neither mode guarantees conditional coverage. Very high
   coverage or large query weights can produce infinite bounds; this is
   not censored survival analysis.
-- Offsets/exposure, portable exports,
+- Offset is supported for regression on the identity/log link scale;
+  exposure is Poisson-only. Extreme nonrepresentable fit transforms
+  are rejected. Prediction retains the existing log-link exponent
+  safeguard. Residual calibration uses the response scale and does not
+  guarantee coverage under changes in exposure or offset distribution.
+- Portable exports,
   native prediction compilation, advanced historical tuning and
   detailed legacy inspection are not supported by the new defaults.
   Use the explicit [legacy namespace](legacy.md) when needed.

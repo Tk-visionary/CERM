@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Support known regression offsets and Poisson exposure with exact
+  target/weight transformations, including prediction, scoring and
+  residual distribution calibration.
+
 - Extend residual calibration to multi-output squared regression with
   shared conditional strata, marginal CDFs and maximum-score simultaneous
   intervals. Add weighted reference distributions and known-covariate-shift

@@ -58,3 +58,31 @@ calibrate_distribution. For known covariate-shift density ratios, use
 weight_mode="importance" and pass the corresponding test_weight on
 predict_interval. Do not apply the covariate-shift guarantee to arbitrary
 or estimated weights. See [API reference](api_reference.md).
+
+
+For count regression with known observation time or other positive exposure:
+
+```python
+import numpy as np
+from cerm import CERMRegressor
+
+rng = np.random.default_rng(203)
+X_train = rng.normal(size=(100, 4))
+X_test = rng.normal(size=(20, 4))
+exposure_train = rng.uniform(0.5, 3, len(X_train))
+exposure_test = rng.uniform(0.5, 3, len(X_test))
+offset_train = np.zeros(len(X_train))
+offset_test = np.zeros(len(X_test))
+y_train = rng.poisson(exposure_train * np.exp(0.3 * X_train[:, 0]))
+counts = CERMRegressor(loss="poisson")
+counts.fit(X_train, y_train, offset=offset_train, exposure=exposure_train)
+rate = counts.predict(X_test)
+expected_counts = counts.predict(
+    X_test, offset=offset_test, exposure=exposure_test
+)
+```
+
+Offset is optional and is additive on the link scale. Supply metadata
+on the calibration and prediction batches too if using calibrated
+prediction intervals for totals. Other regression losses accept offset;
+exposure is reserved for Poisson.

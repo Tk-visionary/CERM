@@ -46,17 +46,17 @@ CERMRegressor(*, random_state=0, loss='squared', huber_delta=1.0, quantile=0.5, 
 
 | Member | Kind | Contract |
 |---|---|---|
-| `calibrate_distribution(X, y, *, conditional=True, calibration_fraction=0.5, sample_weight=None, weight_mode='reference')` | method | Fit shared scalar/vector residual strata and optional weighted split-conformal scores. |
-| `fit(X, y, sample_weight=None)` | method | Fit representation and coefficients; optional nonnegative sample weights. |
+| `calibrate_distribution(X, y, *, conditional=True, calibration_fraction=0.5, sample_weight=None, weight_mode='reference', offset=None, exposure=None)` | method | Fit shared scalar/vector residual strata and optional weighted split-conformal scores. |
+| `fit(X, y, sample_weight=None, offset=None, exposure=None)` | method | Fit representation and coefficients; optional weights and regression known terms. |
 | `get_metadata_routing()` | method | Return sklearn metadata-routing configuration. |
 | `get_params(deep=True)` | method | Return cloneable constructor configuration. |
-| `predict(X)` | method | Return fitted task predictions. |
-| `predict_distribution(X, thresholds)` | method | Return marginal response-scale predictive CDFs. |
-| `predict_interval(X, coverage=0.9, *, simultaneous=False, test_weight=None)` | method | Return marginal or simultaneous prediction bounds, with optional query density ratios. |
-| `predict_quantiles(X, quantiles=(0.1, 0.5, 0.9))` | method | Return empirical conditional response quantiles. |
-| `predict_residual_cdf(X, thresholds=None)` | method | Return signed residual CDF on the fitted or specified grid. |
-| `predict_survival(X, thresholds=None)` | method | Return signed residual survival, not censored survival. |
-| `score(X, y, sample_weight=None)` | method | Evaluate task score; see the API reference. |
+| `predict(X, offset=None, exposure=None)` | method | Return task predictions; regression accepts new known terms. |
+| `predict_distribution(X, thresholds, *, offset=None, exposure=None)` | method | Return marginal response-scale predictive CDFs. |
+| `predict_interval(X, coverage=0.9, *, simultaneous=False, test_weight=None, offset=None, exposure=None)` | method | Return marginal or simultaneous prediction bounds, with optional query density ratios. |
+| `predict_quantiles(X, quantiles=(0.1, 0.5, 0.9), *, offset=None, exposure=None)` | method | Return empirical conditional response quantiles. |
+| `predict_residual_cdf(X, thresholds=None, *, offset=None, exposure=None)` | method | Return signed residual CDF on the fitted or specified grid. |
+| `predict_survival(X, thresholds=None, *, offset=None, exposure=None)` | method | Return signed residual survival, not censored survival. |
+| `score(X, y, sample_weight=None, *, offset=None, exposure=None)` | method | Evaluate task score; see the API reference. |
 | `set_params(**params)` | method | Update constructor configuration; refit before prediction. |
 
 ## `CERMClassifier`
@@ -68,10 +68,10 @@ Constructor: `CERMClassifier(*, strategy='histogram', random_state=0)`
 | Member | Kind | Contract |
 |---|---|---|
 | `decision_function(X)` | method | Return raw multiclass scores or binary/multilabel log odds. |
-| `fit(X, y, sample_weight=None)` | method | Fit representation and coefficients; optional nonnegative sample weights. |
+| `fit(X, y, sample_weight=None)` | method | Fit representation and coefficients; optional weights and regression known terms. |
 | `get_metadata_routing()` | method | Return sklearn metadata-routing configuration. |
 | `get_params(deep=True)` | method | Return cloneable constructor configuration. |
-| `predict(X)` | method | Return fitted task predictions. |
+| `predict(X)` | method | Return task predictions; regression accepts new known terms. |
 | `predict_proba(X)` | method | Return class probabilities or per-label positive probabilities. |
 | `score(X, y, sample_weight=None)` | method | Evaluate task score; see the API reference. |
 | `set_params(**params)` | method | Update constructor configuration; refit before prediction. |
@@ -89,17 +89,17 @@ CERMStructuredRegressor(*, random_state=0, loss='squared', huber_delta=1.0, quan
 
 | Member | Kind | Contract |
 |---|---|---|
-| `calibrate_distribution(X, y, *, conditional=True, calibration_fraction=0.5, sample_weight=None, weight_mode='reference')` | method | Fit shared scalar/vector residual strata and optional weighted split-conformal scores. |
-| `fit(X, y, sample_weight=None)` | method | Fit representation and coefficients; optional nonnegative sample weights. |
+| `calibrate_distribution(X, y, *, conditional=True, calibration_fraction=0.5, sample_weight=None, weight_mode='reference', offset=None, exposure=None)` | method | Fit shared scalar/vector residual strata and optional weighted split-conformal scores. |
+| `fit(X, y, sample_weight=None, offset=None, exposure=None)` | method | Fit representation and coefficients; optional weights and regression known terms. |
 | `get_metadata_routing()` | method | Return sklearn metadata-routing configuration. |
 | `get_params(deep=True)` | method | Return cloneable constructor configuration. |
-| `predict(X)` | method | Return fitted task predictions. |
-| `predict_distribution(X, thresholds)` | method | Return marginal response-scale predictive CDFs. |
-| `predict_interval(X, coverage=0.9, *, simultaneous=False, test_weight=None)` | method | Return marginal or simultaneous prediction bounds, with optional query density ratios. |
-| `predict_quantiles(X, quantiles=(0.1, 0.5, 0.9))` | method | Return empirical conditional response quantiles. |
-| `predict_residual_cdf(X, thresholds=None)` | method | Return signed residual CDF on the fitted or specified grid. |
-| `predict_survival(X, thresholds=None)` | method | Return signed residual survival, not censored survival. |
-| `score(X, y, sample_weight=None)` | method | Evaluate task score; see the API reference. |
+| `predict(X, offset=None, exposure=None)` | method | Return task predictions; regression accepts new known terms. |
+| `predict_distribution(X, thresholds, *, offset=None, exposure=None)` | method | Return marginal response-scale predictive CDFs. |
+| `predict_interval(X, coverage=0.9, *, simultaneous=False, test_weight=None, offset=None, exposure=None)` | method | Return marginal or simultaneous prediction bounds, with optional query density ratios. |
+| `predict_quantiles(X, quantiles=(0.1, 0.5, 0.9), *, offset=None, exposure=None)` | method | Return empirical conditional response quantiles. |
+| `predict_residual_cdf(X, thresholds=None, *, offset=None, exposure=None)` | method | Return signed residual CDF on the fitted or specified grid. |
+| `predict_survival(X, thresholds=None, *, offset=None, exposure=None)` | method | Return signed residual survival, not censored survival. |
+| `score(X, y, sample_weight=None, *, offset=None, exposure=None)` | method | Evaluate task score; see the API reference. |
 | `set_params(**params)` | method | Update constructor configuration; refit before prediction. |
 
 ## `CERMAdaptiveClassifier`
@@ -111,10 +111,10 @@ Constructor: `CERMAdaptiveClassifier(*, strategy='histogram', random_state=0)`
 | Member | Kind | Contract |
 |---|---|---|
 | `decision_function(X)` | method | Return raw multiclass scores or binary/multilabel log odds. |
-| `fit(X, y, sample_weight=None)` | method | Fit representation and coefficients; optional nonnegative sample weights. |
+| `fit(X, y, sample_weight=None)` | method | Fit representation and coefficients; optional weights and regression known terms. |
 | `get_metadata_routing()` | method | Return sklearn metadata-routing configuration. |
 | `get_params(deep=True)` | method | Return cloneable constructor configuration. |
-| `predict(X)` | method | Return fitted task predictions. |
+| `predict(X)` | method | Return task predictions; regression accepts new known terms. |
 | `predict_proba(X)` | method | Return class probabilities or per-label positive probabilities. |
 | `score(X, y, sample_weight=None)` | method | Evaluate task score; see the API reference. |
 | `set_params(**params)` | method | Update constructor configuration; refit before prediction. |

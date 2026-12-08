@@ -26,8 +26,8 @@ SYMBOLS = {
 }
 
 METHODS = {
-    "fit": "Fit representation and coefficients; optional nonnegative sample weights.",
-    "predict": "Return fitted task predictions.",
+    "fit": "Fit representation and coefficients; optional weights and regression known terms.",
+    "predict": "Return task predictions; regression accepts new known terms.",
     "predict_proba": "Return class probabilities or per-label positive probabilities.",
     "decision_function": "Return raw multiclass scores or binary/multilabel log odds.",
     "calibrate_distribution": "Fit shared scalar/vector residual strata and optional weighted split-conformal scores.",
