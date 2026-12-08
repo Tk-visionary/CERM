@@ -51,6 +51,10 @@ def verify_wheel(path: Path) -> None:
             raise RuntimeError("historical cerm._vendor package must not be installed")
         if "cerm/_internal/__init__.py" not in names:
             raise RuntimeError("wheel is missing cerm._internal")
+        for filename in ("cerm/portable_model.py","cerm/_portable/runtime.py",
+                         "cerm/_portable/codec.py","cerm/_portable/validation.py"):
+            if filename not in names:
+                raise RuntimeError(f"wheel is missing portable inference: {filename}")
         _require_suffixes(names, THIRD_PARTY_LICENSE_SUFFIXES, "wheel")
 
         rows = csv.reader(StringIO(archive.read(record_names[0]).decode("utf-8")))
@@ -88,6 +92,8 @@ def verify_sdist(path: Path) -> None:
         "/examples/quickstart.py",
         "/src/cerm/__init__.py",
         "/src/cerm/_version.py",
+        "/src/cerm/portable_model.py",
+        "/src/cerm/_portable/runtime.py",
         "/src/cerm/adaptive_representation.py",
     }
     forbidden_fragments = (

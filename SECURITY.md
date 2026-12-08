@@ -25,6 +25,13 @@ its compiler backend. Both mechanisms can execute code. Never load a model,
 training cache, compiled package, manifest, or shared library from an untrusted
 source.
 
+The structured portable v1 format does not deserialize Python objects
+or load code from the model file. It uses bounded, typed arrays and a
+fixed inference instruction set with structural validation. It still
+requires trusted inputs: large/malicious files may exhaust resources,
+and native numerical-library bugs are outside the format's guarantees.
+Donor geometry and calibration residuals can contain sensitive data.
+
 Checksum verification detects accidental corruption; it is not a sandbox and
 does not establish that an artifact is trustworthy.
 

@@ -149,3 +149,37 @@ predictions in all four trials. Independent direct shifted-objective
 oracles are covered by unit tests. These are deliberately designed
 known-information simulations, not evidence of broad GBDT superiority.
 All iterative heads reported convergence on these settings.
+
+
+## Portable inference replay (Stage204)
+
+Replay the same 32 regression and 78 binary model conditions used by
+previous stages. Export each model, restore it, and compare the entire
+held-out point predictions or class-probability arrays. All arrays
+matched exactly on the reference numerical stack; classification labels
+and decision scores matched too. The historical RMSE/log-loss metrics
+are unchanged. Stage201's 18 scalar distribution conditions and
+Stage202's 32 multi-output/shift conditions also match their historical
+metrics and the exported interval arrays (including both Stage201
+strategies and all Stage202 strategies).
+
+| Metric | Regression (32) | Binary (78) |
+| --- | ---: | ---: |
+| Portable bytes, median | 114911 | 17388 |
+| Portable / fitted pickle size, paired geometric mean | .31714 | .31819 |
+| Export CPU, median seconds | .003934 | .003032 |
+| Load CPU, median seconds | .002710 | .002487 |
+| Portable / fitted prediction CPU, paired geometric mean | .87995 | .73858 |
+
+Single fit/export/load, warm batch inference median of three timings.
+The comparison is against pickle protocol 5 of the same fitted model,
+not a compressed baseline or a latency SLA. This is a reused development
+panel; measurements ran alongside distribution replay and can vary
+with system load. Size depends on retained donor and calibration data.
+
+A separate 11-model functional panel was exported on NumPy 1.26.4,
+SciPy 1.11.4, pandas 2.1.4 and loaded using the 18-file inference-only
+runtime. All 32 evaluated output arrays matched on the reference stack;
+the latest dependency stack (NumPy 2.5.5, SciPy 1.18.1, pandas 3.1.2)
+had maximum absolute difference 8.44e-14. These were the two local VM
+environments, not a cross-OS test or proof for every possible dataset.

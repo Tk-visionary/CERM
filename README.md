@@ -52,6 +52,24 @@ after independent held-out calibration.
 Known offsets are supported by all regression losses, and positive exposure
 by Poisson regression. Supply new known terms at prediction/calibration time.
 
+For deployment, export an inference-only file and restore it without
+pickle or the training engine:
+
+```python
+from cerm import CERMClassifier, load_portable
+
+model = CERMClassifier().fit(X_train, y_train)
+model.export("model.cerm")
+predictor = load_portable("model.cerm")
+prediction = predictor.predict(X_test)
+```
+
+The versioned portable file supports every current structured task,
+including calibrated residual distributions. See the
+[API reference](docs/api_reference.md) for inference-only deployment,
+metadata and limitations. Do not share donor-based models without
+checking training-data privacy.
+
 ## Documentation
 
 - [Getting started](docs/getting_started.md)

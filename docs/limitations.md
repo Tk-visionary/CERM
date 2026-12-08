@@ -34,13 +34,21 @@ state may change across releases; use held-out evaluation.
   are rejected. Prediction retains the existing log-link exponent
   safeguard. Residual calibration uses the response scale and does not
   guarantee coverage under changes in exposure or offset distribution.
-- Portable exports,
-  native prediction compilation, advanced historical tuning and
+- Native prediction compilation, advanced historical tuning and
   detailed legacy inspection are not supported by the new defaults.
   Use the explicit [legacy namespace](legacy.md) when needed.
 - Fitted regression can retain training coordinates and targets.
-  Pickle/joblib may execute code when loading untrusted files; never
-  load untrusted artifacts. No portable serialization guarantee.
+  Portable v1 files contain inference state only, but donor-based
+  regression retains transformed training coordinates and residuals;
+  calibrated models retain reference/calibration residual statistics.
+  This can reveal private data. The versioned data-only loader avoids
+  pickle, validates fields and uses a corruption checksum, not a
+  signature. It is not a sandbox or formal adversarial-file safety
+  guarantee. Use trusted artifacts only. Portable inference supports
+  primitive scalar labels/categories; arbitrary Python object metadata,
+  old finite-state export files and native/ONNX deployment are outside
+  the new format. Exact results across different numerical libraries
+  and platforms are not guaranteed.
 
 No claim of statistical dominance over GBDT or formal uniform
 near-linear training complexity is made. See [benchmarking](benchmarking.md).

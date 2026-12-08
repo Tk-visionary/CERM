@@ -7,12 +7,11 @@ through lazy compatibility aliases; use cerm.legacy for new legacy code.
 from importlib import import_module
 from ._version import __version__
 from ._show_versions import show_versions
-from .structured import (
-    CERMRegressor, CERMClassifier,
-    CERMStructuredRegressor, CERMAdaptiveClassifier,
-)
+from .portable_model import load_portable
 
-__all__ = ['__version__', 'show_versions', 'CERMRegressor', 'CERMClassifier', 'CERMStructuredRegressor', 'CERMAdaptiveClassifier']
+_STRUCTURED_NAMES = frozenset(("CERMRegressor","CERMClassifier",
+                               "CERMStructuredRegressor","CERMAdaptiveClassifier"))
+__all__ = ['__version__', 'show_versions', 'CERMRegressor', 'CERMClassifier', 'CERMStructuredRegressor', 'CERMAdaptiveClassifier', 'load_portable']
 
 _LEGACY_NAMES = frozenset((
     'CERMAdaptiveRegressor',
@@ -67,6 +66,10 @@ _LEGACY_NAMES = frozenset((
 
 
 def __getattr__(name):
+    if name in _STRUCTURED_NAMES:
+        value = getattr(import_module(".structured", __name__), name)
+        globals()[name] = value
+        return value
     if name in _LEGACY_NAMES:
         value = getattr(import_module(".legacy", __name__), name)
         globals()[name] = value
@@ -75,4 +78,4 @@ def __getattr__(name):
 
 
 def __dir__():
-    return sorted(set(globals()) | _LEGACY_NAMES)
+    return sorted(set(globals()) | _LEGACY_NAMES | _STRUCTURED_NAMES)

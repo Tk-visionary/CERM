@@ -41,3 +41,9 @@ All regression losses accept a known additive offset on their link
 scale; Poisson additionally accepts positive exposure. The fitted
 baseline is returned when prediction metadata is omitted. Sample weights
 and residual calibration are compatible with these terms.
+
+
+Every current structured point-prediction route and fitted residual
+distribution supports versioned portable inference. The restored model
+cannot train or calibrate. Primitive scalar categories and labels are
+supported; see the portable format limits in [API reference](api_reference.md).

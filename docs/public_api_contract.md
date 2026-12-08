@@ -47,6 +47,7 @@ CERMRegressor(*, random_state=0, loss='squared', huber_delta=1.0, quantile=0.5, 
 | Member | Kind | Contract |
 |---|---|---|
 | `calibrate_distribution(X, y, *, conditional=True, calibration_fraction=0.5, sample_weight=None, weight_mode='reference', offset=None, exposure=None)` | method | Fit shared scalar/vector residual strata and optional weighted split-conformal scores. |
+| `export(path)` | method | Write a versioned data-only inference file atomically. |
 | `fit(X, y, sample_weight=None, offset=None, exposure=None)` | method | Fit representation and coefficients; optional weights and regression known terms. |
 | `get_metadata_routing()` | method | Return sklearn metadata-routing configuration. |
 | `get_params(deep=True)` | method | Return cloneable constructor configuration. |
@@ -68,6 +69,7 @@ Constructor: `CERMClassifier(*, strategy='histogram', random_state=0)`
 | Member | Kind | Contract |
 |---|---|---|
 | `decision_function(X)` | method | Return raw multiclass scores or binary/multilabel log odds. |
+| `export(path)` | method | Write a versioned data-only inference file atomically. |
 | `fit(X, y, sample_weight=None)` | method | Fit representation and coefficients; optional weights and regression known terms. |
 | `get_metadata_routing()` | method | Return sklearn metadata-routing configuration. |
 | `get_params(deep=True)` | method | Return cloneable constructor configuration. |
@@ -90,6 +92,7 @@ CERMStructuredRegressor(*, random_state=0, loss='squared', huber_delta=1.0, quan
 | Member | Kind | Contract |
 |---|---|---|
 | `calibrate_distribution(X, y, *, conditional=True, calibration_fraction=0.5, sample_weight=None, weight_mode='reference', offset=None, exposure=None)` | method | Fit shared scalar/vector residual strata and optional weighted split-conformal scores. |
+| `export(path)` | method | Write a versioned data-only inference file atomically. |
 | `fit(X, y, sample_weight=None, offset=None, exposure=None)` | method | Fit representation and coefficients; optional weights and regression known terms. |
 | `get_metadata_routing()` | method | Return sklearn metadata-routing configuration. |
 | `get_params(deep=True)` | method | Return cloneable constructor configuration. |
@@ -111,6 +114,7 @@ Constructor: `CERMAdaptiveClassifier(*, strategy='histogram', random_state=0)`
 | Member | Kind | Contract |
 |---|---|---|
 | `decision_function(X)` | method | Return raw multiclass scores or binary/multilabel log odds. |
+| `export(path)` | method | Write a versioned data-only inference file atomically. |
 | `fit(X, y, sample_weight=None)` | method | Fit representation and coefficients; optional weights and regression known terms. |
 | `get_metadata_routing()` | method | Return sklearn metadata-routing configuration. |
 | `get_params(deep=True)` | method | Return cloneable constructor configuration. |
@@ -118,3 +122,9 @@ Constructor: `CERMAdaptiveClassifier(*, strategy='histogram', random_state=0)`
 | `predict_proba(X)` | method | Return class probabilities or per-label positive probabilities. |
 | `score(X, y, sample_weight=None)` | method | Evaluate task score; see the API reference. |
 | `set_params(**params)` | method | Update constructor configuration; refit before prediction. |
+
+## `load_portable`
+
+Load a versioned data-only structured inference model.
+
+Signature: `load_portable(path)`

@@ -166,7 +166,7 @@ def test_primary_default_names_and_lazy_legacy_imports():
     assert OldC.__module__=="cerm.estimator"
     assert OldR.__module__=="cerm.default_regression"
     assert OldR is not CERMRegressor and OldC is not CERMClassifier
-    assert set(cerm.__all__)=={"__version__","show_versions","CERMRegressor","CERMClassifier","CERMStructuredRegressor","CERMAdaptiveClassifier"}
+    assert set(cerm.__all__)=={"__version__","show_versions","CERMRegressor","CERMClassifier","CERMStructuredRegressor","CERMAdaptiveClassifier","load_portable"}
     subprocess.run([sys.executable,"-c",
         "import sys,cerm; assert 'cerm.estimator' not in sys.modules; assert 'cerm.fused_regression' not in sys.modules"],check=True)
     _,X,f=data()

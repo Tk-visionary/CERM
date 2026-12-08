@@ -86,3 +86,24 @@ Offset is optional and is additive on the link scale. Supply metadata
 on the calibration and prediction batches too if using calibrated
 prediction intervals for totals. Other regression losses accept offset;
 exposure is reserved for Poisson.
+
+
+Export the fitted point model or calibrated distribution for inference:
+
+```python
+import numpy as np
+from cerm import CERMRegressor, load_portable
+
+rng = np.random.default_rng(204)
+X = rng.normal(size=(150, 3))
+y = X[:, 0] + 0.2 * rng.normal(size=len(X))
+portable_regressor = CERMRegressor().fit(X[:90], y[:90])
+portable_regressor.calibrate_distribution(X[90:140], y[90:140])
+portable_regressor.export("model.cerm")
+predictor = load_portable("model.cerm")
+bounds = predictor.predict_interval(X[140:], coverage=0.9)
+```
+
+The restored model is inference-only; retain the training estimator for
+future fitting or calibration. See [API reference](api_reference.md) for
+the inference-only runtime archive and security/privacy boundaries.

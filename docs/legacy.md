@@ -20,7 +20,7 @@ This is an intentional alpha API migration. Basic fit/predict usage is
 unchanged, but historical advanced keyword arguments are not accepted
 by the new defaults. Move the import to cerm.legacy for old configuration,
 sample weighting semantics, typed/embedding policies, historical
-residual survival heads, portable program export, native deployment, or legacy
+residual survival heads, historical finite-state portable program export, native deployment, or legacy
 inspection/search utilities. The historical Python module paths are
 retained for old pickle/joblib loading when dependencies are compatible.
 Loading untrusted files remains unsafe.
@@ -33,8 +33,9 @@ import surface. They still use their original engines. New generalized
 and multi-output workflows should use the two primary classes.
 
 The legacy engine is retained temporarily because
-embedding policies, portable/native deployment and advanced compatibility
-are not fully migrated. The new defaults now accept wide dense tables
+embedding policies, historical native deployment and advanced compatibility
+are not fully migrated. New structured portable v1 files provide data-only
+Python inference, but are not compatible with the old finite-state format. The new defaults now accept wide dense tables
 and support independent held-out scalar/multi-output residual distribution calibration;
 these are different algorithms from the historical ones. Routine users no longer import or initialize these modules.
 
