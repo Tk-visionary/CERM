@@ -49,6 +49,9 @@ regressors support conditional residual marginal distributions and conformal
 prediction intervals (including simultaneous regions and weighted calibration)
 after independent held-out calibration.
 
+Known offsets are supported by all regression losses, and positive exposure
+by Poisson regression. Supply new known terms at prediction/calibration time.
+
 ## Documentation
 
 - [Getting started](docs/getting_started.md)

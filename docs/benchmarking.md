@@ -123,3 +123,29 @@ mode is 132.9 of 500. No infinite intervals in these simulated trials.
 The example uses exact, not estimated, ratios and deliberately large
 shift. These are functionality/coverage checks, not a broad efficiency
 or predictive-accuracy benchmark.
+
+
+## Known offsets and exposures (Stage203)
+
+Fixed synthetic checks, four independent seeds for each of five losses,
+1200 training and 600 test rows. Known offsets have standard deviation
+0.7 (identity or log-link scale); Poisson also has positive variable
+exposures multiplied by three at test time. Compare CERM with and without
+supplying the known terms. No optimization on test data.
+
+| Loss / metric | Ignore known terms | Supply known terms |
+| --- | ---: | ---: |
+| Poisson deviance | 15.761830 | 1.133598 |
+| Gamma deviance | .848988 | .351605 |
+| Tweedie deviance (p=1.5) | 1.843682 | 1.220032 |
+| Squared RMSE | .795923 | .322221 |
+| Median pinball | .308693 | .122838 |
+
+Unweighted rate fitting followed by multiplication by the known scale
+gives Poisson deviance 1.327663, versus 1.133598 for the correct
+exposure-weighted objective (14.6% lower mean deviance). Manual
+transformation with the same helper exactly reproduces the rate
+predictions in all four trials. Independent direct shifted-objective
+oracles are covered by unit tests. These are deliberately designed
+known-information simulations, not evidence of broad GBDT superiority.
+All iterative heads reported convergence on these settings.

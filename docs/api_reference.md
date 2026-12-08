@@ -19,14 +19,28 @@ See the generated [signature inventory](public_api_contract.md).
 | `tweedie_power` | Power in [1,2]; default 1.5. |
 <!-- CERM-PARAMETERS:CERMRegressor:END -->
 
-fit(X,y,sample_weight=None) fits a scalar or allowed multi-output target.
-predict(X) returns one-dimensional predictions for scalar regression,
-or a matrix for multiple outputs/quantiles. score returns R2 except for
-multi-quantile, which uses negative mean pinball loss.
+fit(X,y,sample_weight=None,offset=None,exposure=None) fits a scalar
+or allowed multi-output target. predict(X,offset=None,exposure=None)
+returns one-dimensional predictions for scalar regression, or a matrix
+for multiple outputs/quantiles. score returns R2 except for multi-quantile,
+which uses negative mean pinball loss; it accepts keyword offset/exposure.
+
+Offset is a known additive predictor on the identity scale for squared,
+Huber and quantile losses, or the log-mean scale for Poisson/Gamma/Tweedie.
+Exposure is Poisson-only, strictly positive, and enters as log(exposure)
+on the predictor scale. Both accept a finite scalar or length-n vector;
+squared multi-output offset also accepts an n-by-K matrix. Supply the
+metadata for each new batch. Defaults are zero offset and unit exposure,
+so predict(X) returns the fitted baseline function (unit-exposure rate
+for Poisson), not the training-row total. These terms are not learned
+features. Training transformations preserve the coefficient objective
+and penalty; nonrepresentable transformed targets or weights are rejected.
+The existing log-link prediction exponent safeguard remains in effect.
 
 For scalar or multi-output squared regression, fit the point model first
 and call calibrate_distribution(X_cal, y_cal, conditional=True,
-calibration_fraction=0.5, sample_weight=None, weight_mode="reference") on
+calibration_fraction=0.5, sample_weight=None, weight_mode="reference",
+offset=None, exposure=None) on
 independent held-out data. Multi-quantile training heads are not supported
 by residual calibration. Both internal partitions need at least 20 rows;
 the reference part needs at least 20 positive-weight rows. Calibration
@@ -39,6 +53,14 @@ leaves point predictions unchanged.
 | predict_distribution(X, thresholds) | Marginal response CDF, (n,G) / (n,K,G). |
 | predict_quantiles(X, quantiles=(0.1,0.5,0.9)) | Response quantiles, (n,Q) / (n,K,Q), in requested order. |
 | predict_interval(X, coverage=0.9, simultaneous=False, test_weight=None) | Prediction bounds, (n,2) / (n,K,2). |
+
+All distribution prediction methods accept keyword offset/exposure.
+Calibration and prediction use signed residuals on the supplied response
+scale (for Poisson, total counts, not rates). Supply the appropriate
+metadata in both calls. Residual distributions are not automatically
+rescaled when exposure changes; ordinary exchangeability and importance
+calibration assumptions apply to the full observation, including known
+terms. This is not a parametric Poisson predictive distribution.
 
 G is grid size and Q is number of requested quantiles. A multi-output grid
 may be shared (one-dimensional) or specified per output (K,G).

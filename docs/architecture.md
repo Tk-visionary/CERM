@@ -205,3 +205,41 @@ designs and estimated-ratio coverage bounds are not implemented.
 
 Reference: Tibshirani, Barber, Candes and Ramdas (2019),
 [Conformal Prediction Under Covariate Shift](https://proceedings.neurips.cc/paper/2019/hash/8fb21ee7a2207526da55a679f0332de2-Abstract.html).
+
+
+## Known predictor terms (Stage203)
+
+An offset is a fixed additive term, not a trainable feature. Identity-link
+losses use adjusted target y-o before supervised representation selection
+and coefficient fitting. Squared multi-output permits one offset per row
+or a matrix per row/output. Multi-quantile heads share one row offset.
+
+For a log link, the total predictor is eta=f(x)+o+log(e), where exposure
+e is supported for Poisson only. Set s=exp(o+log(e)) (unit exposure when
+omitted). For Tweedie half-deviance of power p in [1,2],
+
+    D_p(y,s*mu) = s**(2-p) * D_p(y/s,mu).
+
+Thus train with y/s and effective weight w*s**(2-p), preserving the
+same diagonal coefficient penalty and original objective up to
+target-only constants. Poisson (p=1) multiplies weights by s;
+Gamma (p=2) leaves weights unchanged. This is not equal weighting
+of rates. Apply the transformation before wide feature screening,
+weighted pilot statistics and head fitting. As in other weighted
+routes, effective nonuniform weights select the reference engine.
+For identity squared loss the original unweighted optimized route
+remains available on adjusted targets. No-metadata and neutral-metadata
+paths preserve prior predictions. Finite positive scales and
+representable targets and weights are required in floating point.
+
+At prediction, add the new offset/log exposure to the raw score before
+the inverse link (the existing exp range safeguard is retained).
+Do not multiply a previously clipped rate by exposure. Neither old
+metadata arrays nor learned offset coefficients are required for
+inference. All calibration and distribution calls forward the known
+terms to the fitted point prediction, so residuals are in the total
+response units. Exchangeability or known density-ratio assumptions must
+include the full observed metadata. Exposure changes do not by
+themselves define how residual distributions should scale. Conditional
+strata still use adapted features and point predictions; this is not
+a distribution-specific count likelihood for residual calibration.
