@@ -5,7 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from cerm import CERMClassifier, CERMRegressor, verify_export
+from cerm import verify_export
+from cerm.legacy import CERMClassifier, CERMRegressor
 from cerm.errors import CERMParameterError
 from cerm._internal.cerm_fused_regression import FusedResidualCERMRegressor
 from cerm.native_runtime import load_native_predictor

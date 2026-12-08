@@ -24,5 +24,5 @@ branches are not additional public interfaces. Optional C kernels ship as
 source with a compiler-free reference path. The later nearest-neighbor
 classification and adaptive spline refinements are not promoted because
 they did not show a sufficiently reliable speed/accuracy advantage.
-See [structured adaptive models](docs/structured_adaptive.md) for the
+See [structured adaptive models](docs/architecture.md) for the
 public contract and evidence boundaries.

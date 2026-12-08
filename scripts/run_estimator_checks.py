@@ -1,4 +1,9 @@
-"""Run scikit-learn estimator compliance checks against public CERM estimators."""
+"""Run the historical full sklearn check suite on explicit legacy estimators.
+
+The structured primary estimators have their task/shape/clone/weight
+contracts in tests/test_structured*.py; their minimum 20-row and 64
+adapted-feature bounds preclude an unqualified sklearn compliance claim.
+"""
 
 from __future__ import annotations
 
@@ -8,13 +13,8 @@ from unittest import SkipTest
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.utils.estimator_checks import estimator_checks_generator
 
-from cerm import (
-    CERMClassifier,
-    CERMGeneralizedRegressor,
-    CERMMultiOutputRegressor,
-    CERMRegressor,
-    CERMRidgeRegressor,
-)
+from cerm import CERMGeneralizedRegressor, CERMMultiOutputRegressor, CERMRidgeRegressor
+from cerm.legacy import CERMClassifier, CERMRegressor
 
 
 KNOWN_XFAILS = {

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from sklearn.datasets import make_classification
 
-from cerm import CERMClassifier, CERMModelSummary, model_summary
+from cerm import CERMModelSummary, model_summary
+from cerm.legacy import CERMClassifier
 
 
 def test_model_summary_is_useful_before_fit():

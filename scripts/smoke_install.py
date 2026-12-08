@@ -1,26 +1,19 @@
-"""Minimal installed-package smoke test used by release workflows."""
-
-from __future__ import annotations
-
-from sklearn.datasets import load_breast_cancer
-
-from cerm import CERMClassifier, __version__
+"""Installed-package smoke test for primary structured tasks."""
+import numpy as np
+from cerm import CERMClassifier,CERMRegressor,__version__
+from sklearn.datasets import load_iris,load_diabetes
 
 
-def main() -> None:
-    X, y = load_breast_cancer(return_X_y=True)
-    model = CERMClassifier(
-        preset="balanced",
-        max_features=8,
-        max_interaction_features=6,
-        max_interactions=8,
-        random_state=0,
-    ).fit(X[:240], y[:240])
-    probability = model.predict_proba(X[240:260])
-    if probability.shape != (20, 2):
-        raise RuntimeError(f"unexpected probability shape: {probability.shape}")
-    print(f"installed CERM {__version__} smoke test passed")
+def main():
+    X,y=load_iris(return_X_y=True)
+    for t in ((y>0).astype(int),y,np.column_stack([y>0,y>1]).astype(int)):
+        m=CERMClassifier().fit(X,t)
+        assert np.isfinite(m.predict_proba(X[:4])).all()
+    X,y=load_diabetes(return_X_y=True)
+    for loss in ("squared","huber","poisson"):
+        assert np.isfinite(CERMRegressor(loss=loss).fit(X,y).predict(X[:4])).all()
+    print(f"installed CERM {__version__} structured smoke test passed")
 
 
-if __name__ == "__main__":
+if __name__=="__main__":
     main()

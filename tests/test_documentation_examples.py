@@ -14,7 +14,8 @@ import pytest
 from threadpoolctl import threadpool_limits
 
 import cerm
-from cerm import CERMClassifier, CERMParameterError, CERMRegressor, get_tunable_params
+from cerm import CERMClassifier, CERMRegressor
+from cerm.legacy import CERMClassifier as LegacyClassifier, CERMParameterError, get_tunable_params
 
 ROOT = Path(__file__).resolve().parents[1]
 FENCE = re.compile(r"^\x60{3}(\w+)[ \t]*\n(.*?)^\x60{3}[ \t]*$", re.M | re.S)
@@ -71,26 +72,11 @@ def test_all_python_examples(document, tmp_path, monkeypatch):
                 exec(code, scope)
     if document.name in {"README.md", "getting_started.md"}:
         assert (tmp_path / "cerm_model.joblib").is_file()
-        assert (tmp_path / "cerm_export" / "manifest.json").is_file()
         assert isinstance(scope["model"], CERMClassifier)
     if document.name == "getting_started.md":
         assert isinstance(scope["regressor"], CERMRegressor)
         assert np.isfinite(scope["prediction"]).all()
-        assert scope["prediction"].shape == scope["y_reg_test"].shape
-    if document.name == "parameters.md":
-        # Execute the documented Optuna suggestion function without installing
-        # an undeclared optional dependency.
-        class Trial:
-            def suggest_categorical(self, name, choices):
-                return choices[0]
-
-            def suggest_int(self, name, low, high, **kwargs):
-                return low
-
-            def suggest_float(self, name, low, high, **kwargs):
-                return low
-
-        CERMClassifier(**scope["suggest_cerm"](Trial()))
+        assert scope["prediction"].shape == (len(scope["X_reg_test"]),)
 
 
 @pytest.mark.parametrize("document,body,line", SHELL_BLOCKS,
@@ -106,8 +92,8 @@ def test_shell_example_syntax(document, body, line):
 
 
 def test_documented_alias_resolution_and_failure():
-    assert CERMClassifier(state_detail="coarse", max_bins=16).max_bins == 4
-    conflict = CERMClassifier(state_detail="coarse", max_bins=8)
+    assert LegacyClassifier(state_detail="coarse", max_bins=16).max_bins == 4
+    conflict = LegacyClassifier(state_detail="coarse", max_bins=8)
     with pytest.raises(CERMParameterError, match="conflicts"):
         get_tunable_params(conflict)
     X = np.arange(80., dtype=float).reshape(40, 2)

@@ -1,45 +1,52 @@
-# Benchmarking and performance claims
+# Benchmark evidence
 
-CERM keeps package validation separate from research-scale performance studies.
-The installable-library repository contains correctness, compatibility, and
-release checks; external benchmark protocols and results live in
-the separate research workspace.
+The numbers below are historical, controlled research comparisons on
+development datasets, not freshly tuned results on independent data.
+Keep exact train/test splits, random seeds, solver settings, dependency
+versions and thread limits when reproducing them. Report fit CPU,
+wall time, prediction cost and task loss separately.
 
-## Claims supported by this repository
+## Structured regression (Stage182)
 
-The package tests and CI are designed to support claims such as:
+16 numerical datasets, 32 outer splits. Paired geometric mean
+training CPU/RMSE ratios:
 
-- the documented Python API imports and follows its tested estimator contracts;
-- semantic, optimized, exported, and native paths satisfy their documented
-  equivalence or error-bound checks where implemented;
-- wheel/sdist metadata, installation, and package hygiene are reproducible;
-- the supported Python and operating-system matrix is checked by full CI
-  when that workflow has actually been run on the release revision.
+| Reference | CPU ratio | RMSE ratio |
+| --- | ---: | ---: |
+| Stage108 adaptive regression | 0.806 | 0.924 |
+| XGBoost 800 trees | 0.427 | 0.970 |
+| CatBoost 800 trees | 0.249 | 1.012 |
 
-These checks are not evidence of general predictive or systems superiority over
-other tabular learners.
+Fixed GBDT settings, not equal-budget HPO. Prediction latency may be
+worse than XGBoost/CatBoost, and regression uses retained donors.
 
-## External performance claims
+## Binary classification (Stage196 comparison)
 
-Claims comparing CERM with XGBoost, LightGBM, CatBoost, scikit-learn, or other
-learners should be backed by an exact, immutable revision of the separately
-published research record that documents:
+13 reused numerical datasets, 26 splits, three fits per setting.
+Geometric ratios to Stage188 logistic and arithmetic mean log loss:
 
-- public task identifiers and fixed splits;
-- preprocessing and tuning budgets;
-- seeds and software versions;
-- failures and timeouts;
-- quality metrics at task level;
-- fit time, prediction time, memory, and model size where relevant;
-- statistical summaries and any preregistered promotion gates.
+| Strategy | CPU ratio | LL ratio | Mean LL |
+| --- | ---: | ---: | ---: |
+| logistic | 1.000 | 1.0000 | 0.297696 |
+| fixed | 0.476 | 1.0021 | 0.296472 |
+| histogram | 0.539 | 0.9686 | 0.295925 |
 
-README headline claims should not be copied from an exploratory or superseded
-experiment without a stable research revision supporting them.
+The histogram route provides a favorable speed/accuracy tradeoff on
+this panel, not uniform superiority. LightGBM was stronger under
+some aggregate metrics and on several additional datasets. Results
+depend on aggregation; near-zero losses can dominate geometric ratios.
 
-## Repository boundary
+## Other tasks
 
-The CERM library repository intentionally does not carry OpenML task manifests,
-raw benchmark tables, preregistrations, cross-library benchmark runners, or UNDR
-research runners. Those assets are maintained separately and will be published
-after their own release audit. Stable methods may later move into CERM through
-an explicit pull request.
+Stage199 checked 11 holdout conditions (9 real, 2 synthetic) against
+constant training-derived predictors. All improved the selected task
+loss and reported convergence on those conditions. These were
+functional checks, not a GBDT comparison. Stage200 adds numerical
+oracles for weighted objective functions; weighted and typed paths
+have not undergone a new broad competitive benchmark.
+
+Research scripts and raw datasets are kept in a separate workspace.
+Public integration tests verify task contracts, numerical identities,
+native/reference agreement, input adaptation and persistence.
+Performance research must not use outer test labels for model
+selection; repeated development-panel results are exploratory.

@@ -1,12 +1,14 @@
-# Mathematical guarantees and their boundaries
+# Historical finite-state and fused guarantee ledger
+
+These guarantees describe the historical engines in cerm.legacy and the tested operations below; they do not transfer automatically to the structured defaults.
 
 CERM combines statistical model selection, finite-state program construction,
 numerical optimization and deployment. A guarantee about one layer does not
 automatically extend to another. The following ledger distinguishes mathematical
 identities, conditional numerical certificates, API contracts and empirical
 evidence. It describes the source checkout; private research modes are not
-part of the public API. See [model algorithms](model_algorithms.md) for notation
-and [interpolation notes](interpolation.md) for the numerical proof details.
+part of the public API. See [model algorithms](https://github.com/Tk-visionary/CERM/blob/db0b5ca317f3b2d121b8c7f50805c7ef7bbf9397/docs/model_algorithms.md) for notation
+and [interpolation notes](https://github.com/Tk-visionary/CERM/blob/db0b5ca317f3b2d121b8c7f50805c7ef7bbf9397/docs/interpolation.md) for the numerical proof details.
 
 ## Guarantee ledger
 
@@ -61,7 +63,7 @@ histogram; the frequency-weighted primitive implements the corresponding
 counting rule. Real-valued weights use a weighted empirical measure instead.
 Adaptive splits and weighted objectives have their own normalization; do not
 infer equivalence of whole fits. See [task support](tasks.md) and
-[fused regression](fused_regression.md).
+[fused regression](https://github.com/Tk-visionary/CERM/blob/db0b5ca317f3b2d121b8c7f50805c7ef7bbf9397/docs/fused_regression.md).
 
 Projection of a fitted residual survival vector p onto the closed convex cone
 of non-increasing sequences solves the equal-weight least-squares problem
@@ -101,7 +103,7 @@ not a global optimum over all possible feature interactions.
 
 The default classifier's Newton/pair/block ranking and cache search proxy
 are different criteria, not covered by this certificate. See
-[fused regression](fused_regression.md) for the exact supported domain and
+[fused regression](https://github.com/Tk-visionary/CERM/blob/db0b5ca317f3b2d121b8c7f50805c7ef7bbf9397/docs/fused_regression.md) for the exact supported domain and
 fallbacks. Evidence: `tests/test_phase3_training.py`.
 
 ### G6–G8: Ridge and represented-grid certificates
@@ -143,7 +145,7 @@ In the private certified solvers, outward binary64 arithmetic encloses the
 represented design's dot products, residuals, norms and validation score.
 The checked native local-table and Gram routes have different exponent,
 support and operation-count budgets. Unsupported arithmetic produces no
-finite certificate. See [interpolation notes](interpolation.md) for exact
+finite certificate. See [interpolation notes](https://github.com/Tk-visionary/CERM/blob/db0b5ca317f3b2d121b8c7f50805c7ef7bbf9397/docs/interpolation.md) for exact
 budgets, SIMD reduction paths and fallback semantics; the older heuristic
 Krylov modes do not satisfy the same machine-arithmetic contract.
 
@@ -176,7 +178,7 @@ Evidence: `tests/test_generalized_regression.py`.
 ### G10 and G11: security and empirical decisions
 
 `verify_export` checks the supported manifest and recorded files; it does
-not prove that their contents are safe to execute. See [security](security.md).
+not prove that their contents are safe to execute. See [security](https://github.com/Tk-visionary/CERM/blob/db0b5ca317f3b2d121b8c7f50805c7ef7bbf9397/docs/security.md).
 Validation RMSE/log-loss, regularized objectives, parsimony rules, adaptive
 representations, and HPO proxies are distinct from the preceding exact
 identities. Independent held-out evidence is needed for claims about

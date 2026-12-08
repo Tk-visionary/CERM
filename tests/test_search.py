@@ -4,7 +4,8 @@ import numpy as np
 from sklearn.datasets import make_classification
 from sklearn.model_selection import ParameterGrid
 
-from cerm import CERMClassifier, CERMSearchCV
+from cerm import CERMSearchCV
+from cerm.legacy import CERMClassifier
 
 
 def _data():

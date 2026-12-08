@@ -33,7 +33,7 @@ class AdaptiveInterpolatedRegressor(RegressorMixin, BaseEstimator):
         self.krylov_steps = krylov_steps
 
     def _baseline(self):
-        from cerm import CERMRegressor
+        from ..default_regression import CERMRegressor
         return CERMRegressor(random_state=self.random_state)
 
     def _interpolated(self):

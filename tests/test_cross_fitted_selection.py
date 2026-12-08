@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 from sklearn.datasets import make_classification
 
-from cerm import CERMClassifier
+from cerm.legacy import CERMClassifier
 
 
 def test_cross_fitted_selection_is_deterministic_and_compilable(tmp_path):

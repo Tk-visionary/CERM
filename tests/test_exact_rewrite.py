@@ -1,7 +1,7 @@
 import numpy as np
 from sklearn.datasets import load_digits
 
-from cerm import CERMClassifier
+from cerm.legacy import CERMClassifier
 from cerm._internal.cerm_hierarchical_residual import NestedQuantileEncoder
 
 

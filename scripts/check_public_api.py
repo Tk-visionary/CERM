@@ -18,14 +18,10 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from cerm import (  # noqa: E402
-    CERMClassifier,
-    CERMAdaptiveRegressor,
-    CERMStructuredRegressor,
-    CERMAdaptiveClassifier,
-    CERMFusedRegressor,
-    CERMGeneralizedRegressor,
-    CERMRegressor,
-    CERMRidgeRegressor,
+    CERMClassifier, CERMRegressor, CERMStructuredRegressor, CERMAdaptiveClassifier,
+)
+from cerm.legacy import (  # noqa: E402
+    CERMClassifier as LegacyClassifier, CERMRidgeRegressor, CERMGeneralizedRegressor,
 )
 from cerm._version import __version__  # noqa: E402
 from check_api_contract import check as check_api_contract  # noqa: E402
@@ -34,13 +30,9 @@ from check_api_contract import check as check_api_contract  # noqa: E402
 ESTIMATORS = {
     "CERMClassifier": CERMClassifier,
     "CERMRegressor": CERMRegressor,
-    "CERMAdaptiveRegressor": CERMAdaptiveRegressor,
-    "CERMStructuredRegressor": CERMStructuredRegressor,
-    "CERMAdaptiveClassifier": CERMAdaptiveClassifier,
-    "CERMFusedRegressor": CERMFusedRegressor,
-    "CERMRidgeRegressor": CERMRidgeRegressor,
-    "CERMGeneralizedRegressor": CERMGeneralizedRegressor,
 }
+COMPATIBILITY = [(CERMStructuredRegressor,CERMRegressor),
+                 (CERMAdaptiveClassifier,CERMClassifier)]
 
 ALIAS_CASES = {
     "search_effort": ("preset", "balanced", "balanced"),
@@ -83,23 +75,8 @@ def inventory_parameters(text: str, estimator_name: str) -> set[str]:
     return set(re.findall(r"`([A-Za-z][A-Za-z0-9_]*)`", match.group(1)))
 
 
-def documented_aliases(text: str) -> dict[str, str]:
-    pattern = re.compile(
-        r"<!-- CERM-ALIASES:START -->(.*?)<!-- CERM-ALIASES:END -->",
-        re.DOTALL,
-    )
-    match = pattern.search(text)
-    if match is None:
-        fail("semantic alias inventory block missing")
-    pairs = re.findall(
-        r"\|\s*`([A-Za-z][A-Za-z0-9_]*)`\s*\|\s*`([A-Za-z][A-Za-z0-9_]*)`\s*\|",
-        match.group(1),
-    )
-    return dict(pairs)
-
-
 def check_parameter_inventory() -> None:
-    text = (ROOT / "docs" / "parameter_inventory.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs" / "api_reference.md").read_text(encoding="utf-8")
     for name, estimator in ESTIMATORS.items():
         actual = constructor_parameters(estimator)
         documented = inventory_parameters(text, name)
@@ -108,12 +85,11 @@ def check_parameter_inventory() -> None:
         if missing or stale:
             fail(f"{name} inventory mismatch; missing={missing}, stale={stale}")
 
-    documented = documented_aliases(text)
-    expected = {semantic: legacy for semantic, (legacy, _, _) in ALIAS_CASES.items()}
-    if documented != expected:
-        fail(f"semantic alias inventory mismatch; documented={documented}, expected={expected}")
-
-    for estimator_name, estimator in ESTIMATORS.items():
+    for alias, primary in COMPATIBILITY:
+        if constructor_parameters(alias) != constructor_parameters(primary):
+            fail(f"Structured compatibility signature differs: {alias.__name__}")
+    for estimator in (LegacyClassifier,CERMRidgeRegressor,CERMGeneralizedRegressor):
+        estimator_name = estimator.__name__
         parameters = constructor_parameters(estimator)
         for semantic, (legacy, sample, expected_value) in ALIAS_CASES.items():
             if semantic not in parameters:

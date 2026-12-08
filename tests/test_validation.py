@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 from sklearn.datasets import make_classification
 
-from cerm import CERMClassifier
+from cerm.legacy import CERMClassifier
 
 
 def test_accepts_multiclass_and_can_disable_it():

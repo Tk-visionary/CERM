@@ -9,7 +9,8 @@ from scipy import sparse
 from sklearn.datasets import make_classification
 from sklearn.utils import get_tags
 
-from cerm import CERMClassifier, CERMConfig, TypedAdapterConfig
+from cerm import CERMConfig, TypedAdapterConfig
+from cerm.legacy import CERMClassifier
 
 
 def binary_data(n_samples=120, n_features=5, seed=73):

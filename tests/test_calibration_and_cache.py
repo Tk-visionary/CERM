@@ -4,7 +4,8 @@ import numpy as np
 from sklearn.datasets import make_classification
 from sklearn.metrics import log_loss, roc_auc_score
 
-from cerm import CERMClassifier, NewtonHistogramCache
+from cerm import NewtonHistogramCache
+from cerm.legacy import CERMClassifier
 from cerm.calibration import fit_affine_calibrator
 
 

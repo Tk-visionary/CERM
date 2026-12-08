@@ -8,13 +8,8 @@ from sklearn.datasets import load_iris, make_friedman1, make_multilabel_classifi
 from sklearn.metrics import accuracy_score, r2_score
 from sklearn.model_selection import train_test_split
 
-from cerm import (
-    CERMClassifier,
-    CERMMultiLabelClassifier,
-    CERMRidgeRegressor as CERMRegressor,
-    ProgramBundle,
-    verify_export,
-)
+from cerm import CERMMultiLabelClassifier, CERMRidgeRegressor as CERMRegressor, ProgramBundle, verify_export
+from cerm.legacy import CERMClassifier
 
 
 def _small_classifier(**kwargs):
@@ -491,7 +486,8 @@ def test_compiled_multilabel_bundle_v2_roundtrip_with_constant_head(tmp_path):
 
 def test_portable_typed_adapter_compact_mapping_and_legacy_compatibility(tmp_path):
     import json
-    from cerm import CERMClassifier, PortableTypedAdapter
+    from cerm import PortableTypedAdapter
+    from cerm.legacy import CERMClassifier
     from cerm._internal.cerm_typed_quotient_adapters_v4 import export_typed_adapter_ir
 
     rng = np.random.default_rng(79)

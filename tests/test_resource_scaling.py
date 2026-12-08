@@ -5,7 +5,8 @@ import pandas as pd
 import pytest
 from sklearn.datasets import make_classification
 
-from cerm import CERMClassifier, CERMResourceLimitError, CERMSearchCV
+from cerm import CERMResourceLimitError, CERMSearchCV
+from cerm.legacy import CERMClassifier
 from cerm._internal.cerm_hierarchical_residual import (
     _rank_pairs,
     _rank_pairs_newton,

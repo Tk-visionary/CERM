@@ -8,7 +8,8 @@ from scipy import sparse
 from sklearn.linear_model import LogisticRegression
 
 import cerm
-from cerm import CERMClassifier, show_versions
+from cerm import show_versions
+from cerm.legacy import CERMClassifier
 from cerm._compat import num_samples, safe_indexing
 from cerm._compat.sklearn import PrivateSklearnAPIUnavailable
 from cerm.training_graph import solve_binary_logistic_path

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Make the structured engine the default CERMRegressor and CERMClassifier.
+  The former default classes retain their original module identity under
+  cerm.legacy; advanced historical keywords require the explicit legacy import.
+- Add reference weighted objectives across tasks and train-only numeric
+  missing/categorical adaptation, preserving the finite numeric unit-weight path.
+- Narrow the primary export surface and consolidate docs. Preserve the full
+  historical documentation in the Stage199 Git snapshot and keep license notices.
+- Repair NumPy compatibility; separate reproducible reference and latest CI.
+
 - Extend the opt-in structured regressors/classifiers to generalized losses,
   multiclass, multilabel and multi-output squared regression via shared-basis
   reference heads. Retain original scalar squared and binary routes.
