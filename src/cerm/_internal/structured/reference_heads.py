@@ -22,6 +22,15 @@ class ReferenceHeads:
         signal = np.log1p(y) if isinstance(self.loss,TweedieLoss) else y
         basis = None
         basis_diag = {}
+        mo_mode=os.environ.get("CERM_MULTIOUTPUT_211","off")
+        mo=isinstance(self.loss,MultiSquaredLoss) and mo_mode in ("profile","adaptive") and sample_weight is None
+        if mo:
+            from .multioutput_basis import fit_multioutput_profile
+            selected,basis_diag=fit_multioutput_profile(X,y,self.seed,mo_mode)
+            if selected is not None:
+                self.basis,self.beta,self.diagnostics=selected
+                self.diagnostics.update(basis_diag,basis_width=self.basis.width_,weighted=False)
+                return self
         mc_mode=os.environ.get("CERM_MULTICLASS_210","off")
         mc=isinstance(self.loss,SoftmaxLoss) and mc_mode in ("contrast","newton","adaptive")
         if mc and mc_mode=="adaptive" and sample_weight is None:
@@ -31,7 +40,7 @@ class ReferenceHeads:
                 self.basis,self.beta,self.diagnostics=selected
                 self.diagnostics.update(basis_diag,basis_width=self.basis.width_,weighted=False)
                 return self
-        if (not mc and os.environ.get("CERM_BASIS_209")=="guarded" and
+        if (not mc and not mo and os.environ.get("CERM_BASIS_209")=="guarded" and
                 sample_weight is None and self.quantiles is None):
             from .guarded_basis import guarded_enrichment
             basis,basis_diag=guarded_enrichment(X,y,self.loss,self.seed)

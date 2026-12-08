@@ -478,3 +478,47 @@ per atom in the individual-column arm), retaining the existing
 format v1 and older-reader compatibility. Different floating-point
 summation orders can cause tiny numerical differences. No training
 optimizer is required for portable inference.
+
+
+## Shared quadratic profiles and residual resolution (Stage211)
+
+For unweighted squared multi-output regression, retain one shared
+feature-space factor L with L L^T=A^T A+Lambda and coefficient
+matrix beta. Batch the primitive dictionary screen on at most
+1024 pilot rows in blocks of 128 candidates. Reuse coordinates
+and grouped pair indices across outputs. The first tensor enrichment
+uses the Stage209 normalized-residual pilot (<=768 rows), top eight
+pair interactions, 5x5 rank/raw lattice solves and at most two
+shared singular directions per lattice. Greedy Schur selection
+uses a dense residualized candidate block for <=256 candidates and
+lazy Schur rows otherwise. Summation order and ties may differ.
+
+For ordered candidates Z and validation columns W, compute the
+inner cross moment C=A^T Z, new Gram Z^T Z and new response moment
+Z^T Y once. With P=(A^T A+Lambda)^-1 C and
+S=Z^T Z+.5 I-C^T P, the joint ridge solution is
+gamma=S^-1 (Z^T Y-C^T beta), beta_new=beta-P gamma.
+Every prefix uses the leading principal block of the same Schur
+Cholesky factor. Validation predictions use B beta+(W-B P) gamma.
+No approximate loss or per-output independent refit is involved.
+After acceptance, combine the saved inner blocks with only the
+validation contribution and solve once for the full-training
+coefficients. The original target scales, .5 coefficient ridge
+and 1e-6 intercept penalty are retained.
+
+Adaptive mode uses the first accepted joint fit as a new residual
+source. Propose shared 17-knot univariate spline directions and
+9x9 tensors on the top four residual pair interactions, each in
+rank/raw coordinates. Compare prefixes of 4,8,16,32 additional
+directions using a single block factor. Accept only when the
+mean validation improvement over the first accepted fit exceeds
+the Stage209 paired heuristic guard (half a standard error plus
+.001 of mean reference loss). If the first span is rejected,
+skip finer resolution; this may miss signals requiring an initially
+finer basis. No outer-test labels inform the search. The row-wise
+inner holdout is downstream of the fitted outer input adapter and
+does not support grouped or temporal validation, nor guarantee
+accuracy under shift. All fitted functions use existing root
+recipes; no new portable instructions. Check the final original
+ridge normal-equation residual using accumulated statistics;
+fallback to the reference route if the numerical check fails.

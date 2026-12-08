@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add experimental multi-output quadratic profile moments, reusing
+  inner Gram and response blocks for validation and full refit.
+  Optional residual-driven finer spline enrichment with an incremental
+  holdout guard. Default model and portable v1 are unchanged.
+
 - Add experimental multiclass contrast Newton-PCG with a shared
   feature Gram and exact coupled softmax Hessian actions, and separate
   validation-gated adaptive ridge/local span synthesis. Reuse existing

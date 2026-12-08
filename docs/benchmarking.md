@@ -431,3 +431,76 @@ adaptive is still slower. Exported Pendigits/Satimage size changes
 Stage209 v1 reader and current reader agree with training model within
 3.45e-15 on final OpenBLAS official test predictions. All options
 remain experimental and disabled by default.
+
+
+## Stage211 multi-output shared profiles
+
+Frozen Stage210 archive. Baseline is its original shared dictionary,
+and guarded is Stage209 enrichment enabled on that same archive.
+One thread, paired alternating warmed process CPU medians: five
+repeats on historical six conditions (same seeds 20931/20932 and
+datasets as Stage209); two on new large SARCOS and the system BLAS
+external panel, three on the other two OpenBLAS external cases.
+All new external split policies and source-byte hashes are recorded
+in the VM evidence. Development sampled only the external training
+partitions before the final adaptive policy was fixed. The system
+BLAS replay is not a second independent test panel.
+
+| Panel | Profile CPU / guarded | Adaptive CPU / guarded | Profile RMSE / guarded | Adaptive RMSE / guarded |
+| --- | ---: | ---: | ---: | ---: |
+| Historical 6, system BLAS | .704378 | 1.130996 | 1.0 | .941472 |
+| Historical 6, OpenBLAS | .767713 | 1.208698 | 1.0 | .941472 |
+| New external 3, system BLAS | .467106 | .777115 | 1.0 | .993932 |
+| New external 3, OpenBLAS | .475480 | .783275 | 1.0 | .993932 |
+
+Ratios are geometric means. Historical guarded RMSE relative to
+basic shared dictionary .804226; adaptive .757157, i.e. 24.3%
+lower, but the six conditions are reused development evidence
+(one real multi-output dataset and four synthetic conditions).
+Historical adaptive improves the two nonlinear synthetic splits
+by about 14/19% relative to guarded; energy and linear controls
+unchanged. Profile still costs 3.71/3.02 times the basic dictionary
+on the small historical panel. No stable half-time target claim
+versus the basic model. External profile summed CPU / guarded
+.394919/.403926 (system/OpenBLAS). Max profile prediction difference
+relative to guarded across measured panels 3.03e-9 (system BLAS
+air pollution); on historical six <=7.16e-13. These are empirical
+parity checks, not universal equality on near-tied dictionary scores.
+
+New held-out real panels:
+- SARCOS inverse dynamics, 21 features, 7 targets, published
+  train/test 44484/4449 (gaussianprocess.org/gpml/data/).
+- UCI Beijing Multi-Site Air-Quality (Aotizhongxin), 9 weather/calendar
+  features, 4 concurrent pollutant targets PM2.5, PM10, NO2, O3.
+  Complete cases, <=2014 train 14765, 2015 test 8331; no target
+  pollutant proxies in features. Not an independent-site test.
+- UCI Parkinsons Telemonitoring, 19 features, motor/total UPDRS,
+  subject-disjoint GroupShuffleSplit(seed21131,test_size=.25),
+  4343/1532 rows. Subject ID and both targets excluded from X.
+  This is a research split, not a clinical evaluation.
+
+| OpenBLAS | Basic RMSE | Guarded/Profile RMSE | Adaptive RMSE | HGB RMSE | Guarded CPU s | Profile CPU s | Adaptive CPU s | HGB CPU s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SARCOS | 2.407368 | 2.227255 | 2.157389 | 1.490198 | 1.1030 | .4081 | .6091 | 8.5242 |
+| Air pollution | 57.720411 | 56.985858 | 56.985858 | 59.255187 | .1747 | .0897 | .1520 | 1.4550 |
+| Parkinsons | 16.939715 | 19.839096 | 20.110957 | 10.738321 | .1132 | .0640 | .1132 | .9328 |
+
+HGB = independent per-output MultiOutputRegressor wrapping fixed
+HistGradientBoostingRegressor(max_iter=150,learning_rate=.1,
+max_leaf_nodes=31,min_samples_leaf=20,l2_regularization=1,
+early_stopping=False,n_jobs=1 at wrapper). No hyperparameter search,
+CatBoost or XGBoost comparison. Pooled RMSE uses original output
+scales; training-standard-deviation normalized pooled RMSE is
+also saved. External adaptive normalized RMSE geometric ratio
+.997561 versus basic; raw RMSE ratio 1.016522, i.e. worse overall.
+Parkinsons row-level development split suggested strong improvement,
+but the subject-disjoint test reveals a large failure of both
+enriched dictionaries. The random row-level internal guard cannot
+certify generalization across subjects or future periods; patient
+or time metadata-aware selection remains open. This is not a
+diagnostic or clinical prediction claim. SARCOS remains materially
+less accurate than the HGB comparison despite faster fitting.
+Initial simultaneous rich pool trials were not retained; final
+incremental residual resolution preserves the accepted coarse
+span and compares a bounded nested prefix. No general superiority
+or full-distribution accuracy improvement is claimed.

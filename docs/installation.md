@@ -156,3 +156,29 @@ of the outer-training input adapter; it is not independent of wide
 supervised input screening. Rejected proposals fall back to the
 original dictionary and the new coefficient solver. Off by default.
 No public signature or portable format-version change.
+
+
+## Experimental multi-output shared moments (Stage211)
+
+```bash
+CERM_FUSED_CPP=1 CERM_MULTIOUTPUT_211=profile python train.py
+```
+
+The profile mode batches the Stage209 reference dictionary screen,
+shares coordinates and interaction moments, and uses exact quadratic
+Schur updates and additive Gram statistics. It targets the same
+Stage209 guarded enrichment policy. Different floating-point
+summation orders can change tied or nearly tied selections; this
+is not a bitwise equivalence guarantee.
+
+Set CERM_MULTIOUTPUT_211=adaptive to additionally propose finer
+univariate and tensor splines from the remaining residual after the
+first accepted span. This may increase precision or training cost
+and can worsen held-out performance under distribution shift.
+Both modes are experimental, default off, and take precedence over
+the Stage209 guarded switch on unweighted multi-output squared
+regression. Scope: 256..100000 rows, <=64 adapted features and outputs,
+with n*(3*d+97)<=20 million design-size budget. Other cases retain
+the original reference route. Nonuniform observation weights are
+not supported by the new structure search. Existing offset handling,
+distribution calibration and portable v1 remain available.

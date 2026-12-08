@@ -85,6 +85,7 @@ jobs:
           CERM_GRAM_208: "1"
           CERM_HEAD_209: "1"
           CERM_MULTICLASS_210: "newton"
+          CERM_MULTIOUTPUT_211: "adaptive"
         run: python -m pytest
       - run: python -m pip check
 
