@@ -898,3 +898,95 @@ depends on the same logarithmic-size pilot and bounded family,
 resolution, shortlist and round caps. The full-data fit still
 requires a linear pass. No claim that total work is polylogarithmic
 or that the additional capacity is free.
+
+
+## Unified residual function/space/resolution competition (Stage218)
+
+Keep the initial ProfileBasis primitive dictionary. Unlike
+Stage217, do not finish a direction-only expansion before
+considering local nodal blocks. Each round competes between
+primitive hinge/quadratic corrections, learned shared residual
+spline directions on a coordinate family, and groups of
+canonical nodal functions on the same coarse/fine grids.
+The chosen family resolution becomes the parent for future
+candidate resolutions. A pair family with an accepted
+resolution >=9 can propose the 9/17 pair in a later round;
+otherwise use 5/9. Axes use 9/17. This is nested-grid
+enrichment, not a conforming adaptive mesh.
+
+For a fine-grid support design B_f and a coarse design B_c,
+the prolongation P is the sparse evaluation of coarse hats
+at fine nodes (Kronecker product for tensors). Exactly in
+real arithmetic B_c=B_f P. With fine Gram G, actual residual
+product H, and signed bucket sketch S, obtain coarse moments
+as P^T G P, P^T H, S P. Compute geometry from the finest grid
+once for each coordinate family/resolution; a bounded per-fit
+LRU retains G, its coarse restriction, and lazily computed
+fine sketches. Across residual rounds, reuse the same signed
+bucket map and geometry; compute fresh residual response
+products, never reuse old residual products. Cache keys are
+private to the fixed inner training coordinate set. Fine Gram
+and residual products for broad family screening use the
+Stage212 sparse moment kernel or bounded 512-row fallback.
+Detailed sketches are computed only after screening. The
+48 MiB cap covers retained cache arrays, not the shortlist,
+transient moment blocks, coordinate copies or process RSS.
+
+Screen the axes (rank/raw) and the top six residual pairs
+(both coordinate modes) plus up to four existing pair
+families. Use a combination of aggregate diagonal node
+improvement and maximum individual node proxy to select
+four/six axis and four/six pair families for detailed search
+(lean/balanced). Learn up to two smooth ridge/SVD directions
+per shortlisted family and level, preserving the shared
+support representation. If unit-variance normalization would
+clip a direction, increase its scale enough to stay in the
+existing [-8,8] range. This is a new representation and
+regularization choice, not an assertion of equivalence to
+the old clipped learned function. It permits exact
+contraction of support moments for all retained directions.
+Canonical patches retain the Stage217 normalization floor
+and omit near-empty or previously accepted identical nodes.
+Primitive candidates include unused hinges, self quadratics
+and up to 32 screened cross quadratics. All candidate
+response terms are exact on the inner fit pool. Retain up
+to 48 singleton and 16 spatial-block groups after cheap
+diagonal scoring, with at most four local proposals per
+family and resolution. Bounds do not grow with population
+row count.
+
+Build one joint norm-matched signed sketch and PSD conditional
+curvature for the mixed pool, scaled to min(N,768) discovery
+mass; use actual standardized residual products and active
+ridge gradient. Compare singleton and whole-block conditional
+gain divided by sqrt(block width). Eliminate each selected
+group in the common Schur surrogate, so it reduces the
+remaining gains of overlapping directions, regions and
+resolutions. Vectorize singleton and equal-width block scores.
+This is a heuristic cost adjustment, not an optimal
+complexity penalty or proof of generalization. Exact
+ProfileMoments on inner rows evaluate a bounded set of complete
+group prefixes (rounded up from 4,8,16,24,32 to whole blocks).
+Reuse candidate residual cross-products to reconstruct
+selected response moments when target location is safe;
+otherwise calculate exact direct response products.
+Carry accepted Gram/cross/response blocks to the next
+round. The same heldout inner set is reused, and an
+accepted prefix can worsen truly out-of-sample loss.
+Round caps are 24 columns, at most two/three rounds, 48/72
+new columns in lean/balanced. Model width may be smaller
+than the cap because the exact validation guard can reject
+or truncate an expansion.
+
+At the end, permute canonical local nodes to a suffix and
+apply the identical permutation to pilot Gram and response.
+The Stage217 exact sparse-local complement solver applies
+when >=8 local nodes remain; otherwise or on failure, use
+Stage216's established exact solver. No change to original
+ridge penalties, public API or portable format. Original
+full-row fits solve exact accepted pilot moments. The
+geometry cache and prolongation reduce repeated computation
+in structure discovery, while the final sparse-local
+accumulator avoids dense local feature work on complement
+rows. The outer polylogarithmic pilot is unchanged; all-row
+final fitting still requires at least a linear scan.

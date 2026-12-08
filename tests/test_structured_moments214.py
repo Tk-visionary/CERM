@@ -19,6 +19,7 @@ def isolate_stage214(monkeypatch):
     monkeypatch.setenv("CERM_MULTIOUTPUT_215","off")
     monkeypatch.setenv("CERM_MULTIOUTPUT_216","off")
     monkeypatch.setenv("CERM_MULTIOUTPUT_217","off")
+    monkeypatch.setenv("CERM_MULTIOUTPUT_218","off")
 
 
 def dense_hash(ids,sign,b):

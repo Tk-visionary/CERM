@@ -19,6 +19,11 @@ from cerm._internal.structured.linear_algebra import chol,inv
 from cerm._internal.structured.guarded_basis import penalty
 
 
+@pytest.fixture(autouse=True)
+def isolate_stage217(monkeypatch):
+    monkeypatch.setenv("CERM_MULTIOUTPUT_218","off")
+
+
 @pytest.mark.parametrize("native",["0","1"])
 @pytest.mark.parametrize("tensor,coarse",[(False,9),(True,5),(True,9)])
 def test_nested_diagonal_response_and_restricted_sketch(native,tensor,coarse,monkeypatch):

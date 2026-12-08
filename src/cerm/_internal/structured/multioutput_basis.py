@@ -268,6 +268,18 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None,
         A,C=basis.compile(X[a],Ya);G,H,L,beta=moments(A,Ya)
     g=basis.grammar;D=g.coords(X[b]);B=matrix(D,g.active,g.eval);p=A.shape[1]
     base=.5*np.sum((Yb-B@beta)**2,axis=1)
+    if space in ("lean","balanced"):
+        from .unified_spaces218 import grow_unified
+        selected,diag=grow_unified(basis,A,B,C,D,Ya,Yb,G,H,L,beta,seed,
+                                   selection_only=selection_only,mode=space,started_at=t)
+        if selected is not None or selection_only:return selected,diag
+        A,C,G,H=basis.compile(X,Y,reuse_moments=True,reuse_response=True)
+        z=inv(chol(G+np.diag(penalty(len(G)))),H)
+        gm=float(np.max(abs(G@z-H+penalty(len(G))[:,None]*z)))
+        if not np.isfinite(z).all() or not np.isfinite(gm) or gm>1e-7+1e-9*np.max(abs(H)):
+            return None,dict(multioutput_structure="numerical_fallback")
+        diag.update(solver="unified_space_quadratic",converged=True,gradient_inf=gm)
+        return (basis,np.ascontiguousarray(z),diag),diag
     sd=Ya.std(axis=0);scale=np.where(sd>1e-12,sd,1.)
     # Large location/scale ratios can make reconstructed cross-moments
     # cancellation-sensitive. Keep the original direct response products
@@ -527,7 +539,7 @@ def fit_logarithmic_multioutput(X,Y,seed,mode,*,discovery=None,ledger=False,matr
         from .moment_discovery import CompiledDictionary
         renderer=CompiledDictionary(basis.grammar.active,d,basis.grammar.eval)
     solved=None
-    if space in ("multi","compact") and M is not None and diag.get("space_nodes",0)>=8:
+    if space in ("multi","compact","lean","balanced") and M is not None and diag.get("space_nodes",0)>=8:
         from .local_refit217 import local_complement
         solved,info=local_complement(basis,X,Y,ix,M,diag["space_nodes"])
         diag.update(info)

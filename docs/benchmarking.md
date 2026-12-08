@@ -952,3 +952,100 @@ audit covered 28 cases (new synthetic18, external3, large3,
 output scaling4); maximum absolute prediction difference
 7.18e-10. The portable representation and both readers
 agreed with the respective fitted predictions.
+
+
+## Stage218 unified function/space/resolution competition
+
+Frozen Stage217 multi and Stage216 auto controls; paired
+alternating warmed one-thread process CPU medians. Development
+used only the prior training-only real splits and synthetic
+seeds21301/21302. Initial exhaustive family-geometry
+construction was expensive. Broad family screening and
+lazy detailed sketches reduced it; the subsequent exact
+fine-to-coarse restriction and cache gave identical
+unified-arm RMSEs on all12 development synthetic cases.
+Development lean/balanced RMSE ratios vs216 .817707/.779224,
+CPU1.319308/1.956196, versus Stage217 multi .812328 and1.852942.
+Fixed lean/balanced configurations before confirmation;
+non-shipped intermediate and direction-only controls preserved
+in the VM trial snapshot. Stage218's total new-column budgets
+48/72 are lower than Stage217's original two direction blocks
+plus up to64 extra local nodes; not equal model widths or
+identical hypothesis classes.
+
+| Panel | Lean RMSE /216 | Balanced RMSE /216 | Lean CPU /216 | Balanced CPU /216 | Lean RMSE /217 | Balanced RMSE /217 | Lean CPU /217 | Balanced CPU /217 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| New synthetic18 | .860744 | .831750 | 1.301673 | 1.934627 | .983700 | .950564 | .704131 | 1.046523 |
+| New signal families6 | .824251 | .769992 | 1.325313 | 1.943145 | .974489 | .910340 | .717818 | 1.052449 |
+| Reused external3 OpenBLAS | 1.123518 | .984730 | 1.310896 | 1.978645 | 1.141594 | 1.000573 | .650399 | .981701 |
+| Reused external3 system BLAS | 1.123518 | .984730 | 1.218920 | 1.796117 | 1.141594 | 1.000573 | .590027 | .869423 |
+| Reused large scaling3 | .906278 | .888648 | .995243 | 1.359798 | 1.007809 | .988205 | .646146 | .882828 |
+| Reused output scaling4 | 1.085073 | .854304 | 1.129295 | 1.684910 | 1.169001 | .920382 | .620330 | .925533 |
+
+Geometric ratios, three repeats. Fresh synthetic seeds
+21851/21852/21853: 32768 train,4096 test,2/8 outputs, global,
+localized and heteroskedastic nonlinear signals. Both retained
+arms improve all18 vs216. Mean full widths 107.89/111.72,
+vs Stage217 168.78. New signal seeds21881/21882/21883,
+32768 rows,8 outputs, localized compact patches and oscillatory
+signals, both arms improve all6 vs216. Balanced vs217
+RMSE .910340, with patch1.000354 and oscillation .828426.
+Real panels are reused splits, not new independent external
+generalization evidence. Lean loses on all three real
+datasets vs216; also worse on the larger-output panel.
+Do not default to lean solely because it is faster.
+
+| Reused external | Stage216 RMSE | Stage217 RMSE | Lean RMSE | Balanced RMSE | HGB150 RMSE |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Air pollution | 57.478671 | 57.983992 | 58.079542 | 60.136193 | 59.255187 |
+| Parkinsons | 18.531909 | 18.231170 | 24.487671 | 16.736644 | 10.738321 |
+| SARCOS | 1.986857 | 1.908430 | 2.110390 | 2.007892 | 1.490198 |
+
+Stage218 balanced improves patient-disjoint Parkinsons
+relative to216/217 but remains far behind HGB. Air pollution
+and SARCOS worsen relative to216. Separate single-repeat,
+single-thread HGB150 comparison using independent heads,
+max_leaf_nodes31, learning_rate.1,min_samples_leaf20,
+l2_regularization1, no early stopping: balanced CPU
+.3432/.2148/.4142s vs HGB1.6815/.8513/8.0829s respectively.
+This is a narrow speed/accuracy comparison, not a tuned
+GBDT sweep, CatBoost comparison or superiority claim.
+
+| Reused large synthetic | Stage216 RMSE | Stage217 RMSE | Lean RMSE | Balanced RMSE | Stage216 CPU s | Stage217 CPU s | Lean CPU s | Balanced CPU s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 65536 | .345651 | .316462 | .316308 | .311382 | .2034 | .3469 | .2366 | .3499 |
+| 131072 | .354974 | .317263 | .315467 | .312564 | .3622 | .5523 | .3648 | .4699 |
+| 262144 | .350332 | .311332 | .320652 | .309936 | .6423 | .9023 | .5404 | .7236 |
+
+Same outer search rows8192/9248/10368. At262144 lean improves
+both time and RMSE vs216, but is less accurate than217.
+Balanced improves both time and RMSE vs217 on that case.
+The large panel is one reused synthetic seed, not a
+universal scaling guarantee. Balanced improves RMSE and CPU
+vs217 in aggregate on K=2/8/32/64; lean trades away accuracy.
+
+Policy-matched local-block ablation: separate source snapshot
+disables only canonical patches in the mixed selector.
+Identical family caps, round limits, max width and validation
+policy; realized widths can differ. Three repeats on the
+same frozen panels.
+
+| Panel | Lean RMSE / dirs | Balanced RMSE / dirs | Lean CPU / dirs | Balanced CPU / dirs |
+| --- | ---: | ---: | ---: | ---: |
+| New synthetic18 | 1.017673 | 1.018604 | 1.078080 | 1.111532 |
+| New signals6 | 1.004020 | .998144 | 1.115084 | 1.089130 |
+| Reused external3 | 1.022640 | .982635 | 1.171584 | 1.105972 |
+
+Lean wins13/18, balanced10/18 vs matched direction-only on
+synthetic18, but worse geometric mean RMSE and CPU. Balanced
+local6 slightly improves RMSE, at added cost. On real3 only
+Parkinsons benefits substantially from the mixed balanced
+selection. The benefit over Stage217 is not attributable
+to local patches alone: the unified direction/resolution
+search and smaller accepted width are important. These
+results motivate better learned cost/information gating,
+not a claim of general superiority of the mixed candidate
+policy. The matched ablation replay exactly preserves all54
+retained-mode RMSEs after trial-arm removal. All current/prior
+portable predictions checked in the benchmark agree with
+their respective fitted models within numerical tolerance.

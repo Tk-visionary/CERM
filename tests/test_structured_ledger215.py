@@ -15,6 +15,7 @@ from cerm._internal.structured.multioutput_basis import (
 def isolate_stage215(monkeypatch):
     monkeypatch.setenv("CERM_MULTIOUTPUT_216","off")
     monkeypatch.setenv("CERM_MULTIOUTPUT_217","off")
+    monkeypatch.setenv("CERM_MULTIOUTPUT_218","off")
 
 
 @pytest.mark.parametrize("block",[1,17,4096])

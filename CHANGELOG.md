@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add experimental unified residual direction, local-space and
+  resolution competition, with exact fine-to-coarse support
+  moments, bounded reusable geometry, and exact sparse-local
+  complement refits. Lean and balanced remain opt-in; neither
+  is a universal accuracy or speed improvement. No public API
+  or portable-format change.
+
 - Add experimental adaptive shared spatial spline blocks with
   two-resolution support moments, joint conditional block selection,
   and exact sparse-local/dense-parent complement fitting. Multi

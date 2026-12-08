@@ -17,6 +17,7 @@ from cerm._internal.structured.linear_algebra import chol,inv
 @pytest.fixture(autouse=True)
 def isolate_stage216(monkeypatch):
     monkeypatch.setenv("CERM_MULTIOUTPUT_217","off")
+    monkeypatch.setenv("CERM_MULTIOUTPUT_218","off")
 
 
 def dictionary(X,rich=False):

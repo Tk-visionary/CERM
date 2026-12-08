@@ -374,3 +374,42 @@ profile moments. Nonuniform weighted and other task routes are
 unchanged. No new public signature, dependency, or portable
 format: all accepted functions serialize as original tensor/proj
 recipes. Both modes are opt-in, off by default.
+
+
+## Experimental unified function/space/resolution competition (Stage218)
+
+```bash
+CERM_FUSED_CPP=1 CERM_MULTIOUTPUT_218=balanced python train.py
+```
+
+Both Stage218 modes replace the separate Stage216 direction-search
+and Stage217 local-expansion sequence with a single conditional
+block selection policy on the existing logarithmic pilot. Start
+from the primitive ProfileBasis, allow primitive corrections,
+learned residual spline directions and canonical spatial blocks
+to compete on both coarse and fine grids, and validate complete
+block prefixes with the existing inner guard. Lean uses at most
+two rounds, 24 new columns per round (48 total), and four axis
+plus four pair coordinate families for detailed search. Balanced
+uses three rounds (72 total), six axis plus six pair families.
+The broad scan is independent of these detailed-family caps.
+Both settings stop on rejected expansions or a numerical/workspace
+stop, keeping the accepted prefix; an empty selection retains
+the existing reference fallback. The settings are experimental:
+balanced is the higher-capacity arm, not an unconditional
+accuracy guarantee. Lean can substantially worsen shifted real
+data and high-output tasks.
+
+Use exact knot prolongation to restrict fine support moments
+to coarse moments and share label-independent fine/coarse Gram
+and signed sketch geometry across residual rounds. A 48 MiB
+LRU cap applies to cached NumPy geometry arrays, not all
+transient workspace or process RSS. Compute full sketches only
+for shortlisted families. Stage218 reuses the existing optional
+native sparse support kernels; compiler-free paths use bounded
+blocks. Final coefficients use the original ridge objective
+and exact pilot ledger, with Stage217 sparse local refit for
+a sufficiently large canonical local suffix and Stage216
+direct fallback. Original portable recipes and public API
+remain unchanged. Nonuniform-weight and other loss routes
+are unchanged. Both modes are off by default.
