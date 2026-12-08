@@ -21,7 +21,7 @@ def variogram(U,r,seed,cap):
  beta=nnls(np.vstack([D,np.sqrt(pen)]),np.r_[y,np.zeros(d+1)])[0][1:]
  return np.sqrt(np.clip(.35+.65*beta/max(beta.mean(),1e-12),.35,4.))
 
-def geometries(m,A,B,beta,r,coords,keep,cap):
+def geometries(m,A,B,beta,r,coords,keep,cap,scales=None):
  C,D=coords;raw=(np.clip(C[2],-1.5,1.5),np.clip(D[2],-1.5,1.5));rank=(C[1],D[1])
  geos=[(('raw',),*raw),(('rank',),*rank),(('learned',),*learned(*raw,A,B,beta))]
  for mode,(U,W) in [('raw',raw),('rank',rank)]:
@@ -29,22 +29,32 @@ def geometries(m,A,B,beta,r,coords,keep,cap):
   one=[x for x in ax if len(x)==1][:keep];two=[x for x in ax if len(x)==2][:keep]
   geos.extend(((mode,'subset',x),U[:,x],W[:,x]) for x in one+two)
   w=variogram(U,r,m.random_state,cap);geos.append(((mode,'variogram'),U*w,W*w))
+  if scales is not None:scales[mode]=w
  return geos
 
 def bank(m,A,B,beta,r,e,coords,keep,cap,eps):
  from .view_race207 import policy,shortlist
- geos=geometries(m,A,B,beta,r,coords,keep,cap)
+ scales={}
+ geos=geometries(m,A,B,beta,r,coords,keep,cap,scales)
  if policy()=="adaptive":
   result=shortlist(geos,r,e,eps,m.random_state)
   if result is not None:
    best,pool,diag=result
    m.view_race_207=diag
    return best,pool
+ from .neighbors208 import query_family,predict_family
+ neighbors,diag=query_family(geos,scales,min(len(r),64),eps)
+ cached,diag2=predict_family(geos,scales,r,eps);diag.update(diag2)
+ m.neighbor_share_208=diag
  pool=[]
  for key,U,W in geos:
-  ne=cKDTree(U).query(W,k=min(len(U),64),eps=eps if U.shape[1]>2 else 0.,workers=1)
+  opts=cached.pop(key,None)
+  if opts is None:
+   ne=neighbors.pop(key,None)
+   if ne is None:ne=cKDTree(U).query(W,k=min(len(U),64),eps=eps if U.shape[1]>2 else 0.,workers=1)
+   opts=predictions(U,W,r,(8,16,32,64),True,False,neighbors=ne)
   from .batch_score import score
-  for g,t,p,a in score(e,predictions(U,W,r,(8,16,32,64),True,False,neighbors=ne)):
+  for g,t,p,a in score(e,opts):
    pool.append((g,(key,*t),p,a))
  pool.sort(key=lambda z:z[0],reverse=True)
  null=(0.,None,np.zeros(len(e)),0.)

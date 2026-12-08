@@ -366,3 +366,28 @@ validation gain and mixture selection. All donor rows are retained.
 No outer-test label informs the selection. This is a heuristic
 screen, not a certified equivalent search or a coverage guarantee.
 It is off by default and must be enabled independently.
+
+
+## Shared metric families and local Gram (Stage208)
+
+At a fixed query, the donor prefix of length k has its own radial
+bandwidth h_k. Form donor-wise coordinate products once in coordinates
+scaled by the largest bandwidth. Compute the first, response and
+second moments for each k by separate normalized weight dot products
+over the corresponding prefix. Rescale the centered moments by
+h_max/h_k (or its square), retain ridge .05, and solve each small
+system. This preserves the local weighted-ridge objective, apart from
+floating-point arithmetic. The native SIMD-friendly layout streams
+one coordinate-pair product at a time.
+
+The separate experimental shared-tree bank partitions donors once in
+the original coordinates. Raw and diagonal variogram metrics share
+coordinate differences; the learned raw metric also uses a latent
+bounding box. Each metric keeps its own top-k heap and distance bound.
+For epsilon > 0 the search retains the per-metric approximate-distance
+criterion, not the previous implementation's exact neighbor set.
+Ties use donor index. The fused mode streams one query's neighbors
+directly to the local Gram kernel, avoiding full validation-by-k
+distance/index arrays for the supported families. Other geometries
+and dimensions use existing paths. Stage207's approximate shortlist
+takes precedence if enabled. No portable format change.

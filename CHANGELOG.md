@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add optional bandwidth-preserving SIMD local-moment sharing
+  across neighbor counts and separate experimental shared metric
+  tree/query-to-local-solve fusion. Both off by default.
+
 - Add opt-in Stage207 full-view regression design reuse, binary
   curvature-factor reuse and locally compiled weighted Gram/PCG
   kernels with optimized-BLAS dispatch. Independently opt in to

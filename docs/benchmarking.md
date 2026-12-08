@@ -282,3 +282,43 @@ Hessian rebuilds), certified clipped-improvement view bounds
 (reduced cross calculations but overhead offset savings). The
 prototype results are retained in the VM research evidence.
 No competitor speed or accuracy improvement is claimed here.
+
+
+## Stage208 shared-neighbor experiments
+
+Same-process separate frozen Stage207 namespace, opt-in Stage206/207
+full-bank training, single thread and warmed compilation. Three
+alternating fits per historical condition (32), two per larger
+condition (8; Stage207 large panel, seed20762). The final larger
+reference panel required a separate run of its last case after a
+tool timeout. CPU time is paired median process CPU, not cold latency.
+
+| Panel | Shared Gram CPU geometric ratio | Fused metric and Gram CPU geometric ratio |
+| --- | ---: | ---: |
+| Historical, system BLAS | .927541 | .903466 |
+| Historical, OpenBLAS | .952258 | .928963 |
+| Larger, system BLAS | .871537 | .835846 |
+| Larger, OpenBLAS | .925786 | .881434 |
+
+Shared Gram maintains RMSE to numerical precision in all measured
+conditions; maximum per-condition relative change below 4e-14. Full
+prediction differences can be larger in absolute units on large-scale
+targets (max 2.60e-8 in the larger reference panel). Fused search
+changes neighbor sets: geometric RMSE ratios .999914/.999915
+historical, 1.000353/1.000352 larger, worst 1.004029 on both larger
+stacks. Exact shared search is also not equivalent to the former
+approximate search; larger reference CPU .945885 (sum 1.030105),
+worst RMSE ratio 1.002073. Fixed-bandwidth prefixes changed accuracy
+substantially in trials and are not shipped. The original per-k
+Gaussian bandwidth is retained.
+
+Microbenchmarks compare both the previous NumPy/native routes and
+an independent-k C++ control built with the same compiler flags.
+SIMD-friendly shared products reduce independent C++ CPU by roughly
+18-34% at d=4..12; the much larger speedup at d>=16 versus the
+previous implementation also includes native compilation benefits.
+First row-wise shared-moment prototype was not consistently faster
+than independent native computation. Fused tree-to-moment execution
+reduces intermediate arrays, not a measured whole-process RSS claim.
+Both options remain experimental. No end-to-end half-time or
+competitor superiority claim.

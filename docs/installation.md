@@ -81,3 +81,27 @@ CERM_FINAL_REUSE_207=off/scale/add permit separate timing and numerical
 checks. CERM_PERTURBATION_PYTHON=1 still disables native compilation.
 The default remains Stage206's full-view training policy; portable v1
 inference requires none of these settings.
+
+
+## Shared neighbor moments (Stage208)
+
+Opt in to the bandwidth-preserving local-moment kernel:
+
+```bash
+CERM_FUSED_CPP=1 CERM_REUSE_207=1 CERM_GRAM_208=1 python train.py
+```
+
+It reuses donor coordinate products across k=8,16,32,64, but retains
+each original Gaussian bandwidth, normalization and ridge penalty.
+The existing neighbor query and portable evaluator are unchanged.
+Supported local dimensions are 1..32, at most 64 neighbors.
+
+Independently set CERM_METRIC_208=fused for experimental shared-tree
+query and local-moment evaluation. The alternative triple and exact
+settings materialize query arrays for research comparisons. These
+modes may select different neighbors from the previous approximate
+SciPy search, even when using exact distance search (ties and changed
+search tolerance). They may change model accuracy. Both Stage208
+switches are off by default. CERM_PERTURBATION_PYTHON=1 retains the
+compiler-free fallback. All kernels are locally compiled from bundled
+source and are not required for portable inference.
