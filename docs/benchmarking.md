@@ -322,3 +322,52 @@ than independent native computation. Fused tree-to-moment execution
 reduces intermediate arrays, not a measured whole-process RSS claim.
 Both options remain experimental. No end-to-end half-time or
 competitor superiority claim.
+
+
+## Stage209 migrated-head experiments
+
+Frozen Stage208 archive versus independently opt-in Stage209,
+same process, one BLAS thread, two alternating fits per condition,
+paired median process CPU. Confirmation seeds 20931/20932 differ
+from the initial development trials. Multiclass: iris, wine,
+digits, red/white wine quality (exclude classes with fewer than four
+rows so stratified splits are feasible). Multilabel: synthetic five
+labels, weighted and unweighted. Huber: seven real datasets.
+Multi-output squared: real energy heating/cooling plus synthetic
+linear and nonlinear three-output conditions. No fresh external
+benchmark or competing estimator comparison.
+
+| Arm | Conditions | CPU geo, system / OpenBLAS | Metric geo, system / OpenBLAS |
+| --- | ---: | ---: | ---: |
+| Preconditioned multiclass | 10 | .842948 / .775723 | .999999985 / 1.000000002 |
+| Preconditioned multilabel | 4 | .304289 / .299455 | .999999991 / .999999994 |
+| Preconditioned Huber | 14 | .273971 / .294649 | .999999935 / 1.000000014 |
+| Guarded Huber enrichment | 14 | 1.099432 / .982819 | .674887 / .674887 |
+| Guarded multi-output enrichment | 6 | 5.120906 / 3.896937 | .804226 / .804226 |
+
+Metrics: multiclass log loss, mean per-label log loss, mean Huber
+loss (delta=1), pooled RMSE. Preconditioned path maintains the same
+objective and basis, not bitwise equivalence to the previous optimizer;
+maximum relative metric deterioration below 4e-7 in these panels.
+No new convergence warnings in the measured preconditioned conditions,
+versus 9 reference /11 latest warnings across the original heads.
+Small iris/wine systems use the original solver; timing variation
+there is not a claimed algorithmic gain.
+
+Guarded Huber accepts 10/14, multi-output 4/6. Huber summed CPU
+ratios .835106/.761109 (geometric ratio differs because workloads
+have different costs). Multi-output accepted energy cases have
+RMSE ratios .531566/.585902; two nonlinear synthetic cases
+.896203/.969350, two linear cases reject. The extra validation and
+structure work makes multi-output much slower in relative terms:
+roughly .009-.015s original versus .042-.077s enriched on reference.
+This is a precision experiment, not a speedup. Both opt-ins remain
+off by default. Initial unguarded loss-conditional/rich trials
+sometimes improved digits and energy but worsened wine-quality,
+multilabel and synthetic Tweedie cases; broad unconditional
+dictionary enlargement is not adopted. Quantile and GLM structure
+improvements are still open research. All retained reference
+models use existing portable recipes; predictions compare within
+1e-12 in the confirmation script. A later row-major coefficient
+layout fix eliminated the observed 5.55e-16 same-stack portable
+softmax discrepancy without changing the mathematical solution.

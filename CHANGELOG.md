@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add experimental feature-space preconditioned Huber, joint softmax
+  and multilabel coefficient optimization, preserving the original
+  loss and ridge objective. Separately opt in to guarded loss-adapted
+  tensor enrichment for Huber and multi-output squared regression.
+  Current public signatures and portable v1 are unchanged.
+
 - Add optional bandwidth-preserving SIMD local-moment sharing
   across neighbor counts and separate experimental shared metric
   tree/query-to-local-solve fusion. Both off by default.

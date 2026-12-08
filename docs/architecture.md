@@ -391,3 +391,40 @@ directly to the local Gram kernel, avoiding full validation-by-k
 distance/index arrays for the supported families. Other geometries
 and dimensions use existing paths. Stage207's approximate shortlist
 takes precedence if enabled. No portable format change.
+
+
+## Migrated-head preconditioning and guarded tensor growth (Stage209)
+
+For differentiable Huber, softmax and independent logistic reference
+heads, form L L^T = c A^T W A + Lambda (c = 1, .125, .25 respectively;
+W is the observation weight diagonal or identity). Set theta=L^T beta,
+D=A L^-T, and M=L^-1 Lambda L^-T. Optimize the exact objective
+Loss(y,D theta) + .5 trace(theta^T M theta) with L-BFGS. This is an
+invertible feature-space reparameterization, not a modified penalty,
+subsampled likelihood, or diagonal approximation to softmax. One
+factor is shared across every output. Reconstruct beta and verify the
+original objective and gradient (infinity norm <=1e-4); fallback to
+the original optimizer when not met. Store beta in canonical contiguous
+layout for portable evaluation. Finite-precision solutions can differ.
+
+The separate guarded enrichment arm first compiles the original
+SharedBasis on a deterministic 80% inner partition, fits the actual
+loss, and proposes up to 32 extra scalar basis functions on a bounded
+768-row pilot. Residual gradient bin moments identify pair interactions.
+A regularized 5x5 tensor lattice solve shares all output residuals;
+up to two singular directions per selected pair and coordinate system
+become existing tensor recipes. Include remaining hinge/quadratic
+recipes. Rank by conditional Schur gains of a common-curvature
+quadratic surrogate and update the cross moments after each selected
+direction. Huber uses a positive curvature floor for screening;
+multi-output residuals are normalized per output only for discovery.
+The full actual objective is used when fitting and evaluating heads.
+
+Accept the expanded dictionary only when heldout mean loss improvement
+exceeds half its paired standard error plus .001 times original
+mean loss. Retain the inner-trained representation and refit all
+coefficients on all outer training rows; if rejected, fit the original
+full-training reference basis. There is no outer-test information
+in selection and no universal prediction guarantee. Initial scope:
+unweighted Huber and multi-output squared, moderate dimensions. The
+primitive recipes and portable evaluator are unchanged.

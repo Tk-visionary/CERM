@@ -105,3 +105,27 @@ search tolerance). They may change model accuracy. Both Stage208
 switches are off by default. CERM_PERTURBATION_PYTHON=1 retains the
 compiler-free fallback. All kernels are locally compiled from bundled
 source and are not required for portable inference.
+
+
+## Experimental migrated-head optimization (Stage209)
+
+Enable the preconditioned coefficient solver for Huber, joint softmax,
+and independent logistic vector heads with at least 256 rows:
+
+```bash
+CERM_HEAD_209=1 python train.py
+```
+
+The loss and diagonal coefficient penalty remain unchanged in the
+original coordinates. The solver rechecks the original gradient and
+falls back to the original L-BFGS route if its numerical criterion is
+not met. Small systems retain the original path. Sample weights are
+supported by this solver. It does not change the basis.
+
+Separately, CERM_BASIS_209=guarded enables an experimental tensor
+enrichment on unweighted Huber and multi-output squared regression
+(with at least 256 rows, at most 64 adapted features). It may change
+prediction accuracy and increase training cost. The inner holdout
+controls acceptance, not an out-of-sample guarantee. Use both flags
+when experimenting with Huber enrichment. The two flags default off;
+no portable format or public signature changes are required.

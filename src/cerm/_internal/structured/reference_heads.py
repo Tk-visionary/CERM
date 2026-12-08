@@ -1,4 +1,5 @@
 """Working additional loss and shared-output estimators, private engine."""
+import os
 import numpy as np
 from .shared_basis import SharedBasis
 from .losses import (
@@ -19,8 +20,14 @@ class ReferenceHeads:
         # For log-link regression use log1p counts/amounts as a
         # representation surrogate; the actual head fits the original y.
         signal = np.log1p(y) if isinstance(self.loss,TweedieLoss) else y
-        self.basis = SharedBasis(self.seed)
-        A = self.basis.fit_transform(X,signal,sample_weight)
+        basis = None
+        basis_diag = {}
+        if (os.environ.get("CERM_BASIS_209")=="guarded" and
+                sample_weight is None and self.quantiles is None):
+            from .guarded_basis import guarded_enrichment
+            basis,basis_diag=guarded_enrichment(X,y,self.loss,self.seed)
+        self.basis = SharedBasis(self.seed) if basis is None else basis
+        A = self.basis.fit_transform(X,signal,sample_weight) if basis is None else basis.transform(X)
         pen = np.full(A.shape[1],.5);pen[0]=1e-6
         if self.quantiles is not None:
             G = A.T@A
@@ -30,6 +37,7 @@ class ReferenceHeads:
                                     converged=all(d["converged"] for _,d in pairs))
         else:
             self.beta,self.diagnostics = fit_head(self.loss,A,y,pen,sample_weight)
+        self.diagnostics.update(basis_diag)
         self.diagnostics["basis_width"] = self.basis.width_
         self.diagnostics["weighted"] = sample_weight is not None
         return self
