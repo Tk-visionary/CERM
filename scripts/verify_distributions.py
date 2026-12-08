@@ -33,7 +33,7 @@ def _require_suffixes(names: set[str], suffixes: set[str], kind: str) -> None:
 
 ALLOWED_ROOT = {"__init__.py","_version.py","_show_versions.py",
                 "structured.py","portable_model.py","_internal","_portable"}
-KERNELS = {"hatmom.c","tree.c","native_local.c","split_moments.c","fused.cpp"}
+KERNELS = {"hatmom.c","tree.c","native_local.c","split_moments.c","fused.cpp","curvature207.cpp"}
 
 
 def check_source_payload(names):

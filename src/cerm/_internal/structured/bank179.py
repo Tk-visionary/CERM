@@ -32,8 +32,16 @@ def geometries(m,A,B,beta,r,coords,keep,cap):
  return geos
 
 def bank(m,A,B,beta,r,e,coords,keep,cap,eps):
+ from .view_race207 import policy,shortlist
+ geos=geometries(m,A,B,beta,r,coords,keep,cap)
+ if policy()=="adaptive":
+  result=shortlist(geos,r,e,eps,m.random_state)
+  if result is not None:
+   best,pool,diag=result
+   m.view_race_207=diag
+   return best,pool
  pool=[]
- for key,U,W in geometries(m,A,B,beta,r,coords,keep,cap):
+ for key,U,W in geos:
   ne=cKDTree(U).query(W,k=min(len(U),64),eps=eps if U.shape[1]>2 else 0.,workers=1)
   from .batch_score import score
   for g,t,p,a in score(e,predictions(U,W,r,(8,16,32,64),True,False,neighbors=ne)):

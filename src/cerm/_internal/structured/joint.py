@@ -129,7 +129,11 @@ class RegionalJoint(Regional):
     a=np.r_[a,j];b=b[b!=j]
 
   self.center=float(y[a].mean());self.scale=max(float(y[a].std()),1e-12);Y=(y-self.center)/self.scale
+  from .reuse207 import enabled
+  fast_reg=enabled() and not getattr(self,'classification_compile',False)
   compiler=prepare
+  if fast_reg:
+   from .growth_fast import prepare as compiler
   if getattr(self,'classification_compile',False):
    from .initial_fast import prepare as compiler
   self.grammar,R,F,tr0,_,lam,z,growth,coords=compiler(X,Y,a,b,self.random_state,mode='lazy',return_coords=True)
@@ -138,7 +142,7 @@ class RegionalJoint(Regional):
   del coords;r=Y[a]-F[a]@z
   root_done=time.perf_counter()
   partition=SignalPartition;mat=matrix
-  if getattr(self,'classification_compile',False):
+  if fast_reg or getattr(self,'classification_compile',False):
    from .signal_fast import SignalPartition as partition
    from .fast_initial_stats import matrix as fastmat
    from .regional import eval_rec
@@ -153,7 +157,7 @@ class RegionalJoint(Regional):
    tb=rb[i]
    if len(ta)<40 or len(tb)<8:continue
    block=Block
-   if getattr(self,'classification_compile',False):
+   if fast_reg or getattr(self,'classification_compile',False):
     from .fast_block import FastBlock as block
    blocks.append(block(F[a[ta]],Y[a[ta]],F[b[tb]],Y[b[tb]],self.local_lam,subset(C,a[ta]),subset(C,b[tb]),self.random_state+1361+137*i,self.pilot,self.rich));ids.append(i)
    blocks[-1].extra=self.extra;blocks[-1].shortlist=self.shortlist

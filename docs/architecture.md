@@ -326,3 +326,43 @@ an end-to-end C++ trainer. Search control, coefficient solving,
 neighbor queries and final portable evaluation remain in Python
 with NumPy/SciPy/BLAS. Native buffers are not serialized, and the
 portable v1 model format is unchanged.
+
+
+## Reused design and curvature (Stage207, opt-in)
+
+The exact-search reuse arm uses the fused primitive compiler for
+regression as well as classification. The accepted inner training and
+validation designs already contain all selected basis columns. Scatter
+them into original row order, retaining only the final region IDs that
+survive the Schur coefficient bound check; no second recipe evaluation
+is needed. The full-row quadratic refit and candidate bank remain the
+same. Each winning hat direction also reuses its computed projection.
+
+For scalar smooth losses, the optional native weighted Gram kernel
+accumulates the lower triangle in cache tiles, directly from A and w,
+without storing the scaled n-by-p design. The native PCG loop performs
+the exact full-row Hessian action, diagonal penalty, triangular
+preconditioner solves and vector updates inside C++. A successful
+recursive residual is independently rechecked with the reference
+full-row operator before accepting the step. Failed solves retain the
+original direct fallback. No fast-math or sampled objective is used.
+
+The binary histogram regularization path already builds the anchor
+Hessian and its shifted factors. Retain the selected factor and scale
+it by the square root of the full/inner row-count ratio. It is an SPD
+preconditioner, not a claim that the full-data Hessian equals the
+scaled inner Hessian. The optional additive arm adds the actual
+validation-row curvature at the selected logits. Full-row objective,
+gradient, Hessian action, descent and stopping checks are preserved.
+
+For the separate approximate view-selection arm, permute inner
+validation rows with a deterministic seed and rank all metric views on
+min(384,max(128,floor(4 sqrt(n_validation)))) rows. Promote the four
+highest-ranked views plus the leading view from each disjoint pilot
+half. If the best pilot gain is nonpositive, also retain the top six.
+Each promoted view's pilot predictions are reused; query the remaining
+rows, restore original row order, and apply the existing full
+validation gain and mixture selection. All donor rows are retained.
+No outer-test label informs the selection. This is a heuristic
+screen, not a certified equivalent search or a coverage guarantee.
+It is off by default and must be enabled independently.

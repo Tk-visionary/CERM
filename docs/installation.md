@@ -45,3 +45,39 @@ established implementation. CERM_PERTURBATION_PYTHON=1 disables
 both the C and C++ optional kernels. The default does not compile the
 new C++ source; repeated fits can amortize its cold compilation cost.
 Portable inference does not depend on these kernels.
+
+
+## Experimental design and curvature reuse (Stage207)
+
+```bash
+CERM_FUSED_CPP=1 CERM_REUSE_207=1 python train.py
+```
+
+This opt-in route reuses the already assembled inner-split regression
+design and the binary histogram head's curvature factor. All retained
+candidate sets and full-row coefficient objectives are unchanged; finite
+precision and iterative stopping can differ. In environments with no
+recognized optimized BLAS, it also tries locally compiled C++17
+weighted Gram and PCG kernels. Recognized tuned BLAS stays on the
+established BLAS route. This is a conservative library-detection
+heuristic, not a performance certificate. Compilation uses the local
+CPU's instruction set; the wheel contains source only.
+
+Experimental approximate residual-view selection is separate:
+
+```bash
+CERM_FUSED_CPP=1 CERM_REUSE_207=1 CERM_VIEW_RACE_207=adaptive python train.py
+```
+
+For large enough inner validation sets, rank views on a bounded pilot,
+then evaluate four to six promoted views on every inner validation row
+(up to eight in the nonpositive-gain safeguard). This can change the
+selected residual geometry and prediction accuracy. It is not enabled
+by the reuse flag alone. Small validation sets use the full bank.
+Use the full bank when accuracy preservation is essential.
+
+Research overrides CERM_CURVATURE_207=off/native/auto and
+CERM_FINAL_REUSE_207=off/scale/add permit separate timing and numerical
+checks. CERM_PERTURBATION_PYTHON=1 still disables native compilation.
+The default remains Stage206's full-view training policy; portable v1
+inference requires none of these settings.

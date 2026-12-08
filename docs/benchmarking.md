@@ -231,3 +231,54 @@ and a reused development panel do not establish a universal speedup.
 The default remains non-C++ because cold compilation can dominate
 short-lived fits. Subsequent work should improve reuse of full-row
 designs, residual smoothing and Newton curvature/preconditioners.
+
+
+## Stage207 reuse experiments
+
+Reference is the Stage206 C++-enabled source archive loaded under a
+separate module namespace, not Stage205 or a different BLAS stack.
+Paired warmed process CPU medians (two alternating repetitions per
+condition); one thread. Historical panel: 32 squared-regression and
+26 default binary-histogram conditions. Separate 8-dataset larger
+regression panel: 6,144 to 40,455 training rows, one fixed outer split
+per dataset, seed 20762. These datasets were available from earlier
+research and are not a fully untouched external benchmark.
+
+| Arm / numerical stack | Conditions | CPU geometric ratio | CPU sum ratio | Metric geometric ratio |
+| --- | ---: | ---: | ---: | ---: |
+| Full-view reuse, historical regression / system BLAS | 32 | .95438 | .95237 | 1.0 |
+| Native curvature + scaled inner factor, histogram / system BLAS | 26 | .87420 | .78132 | 1.000000000007 |
+| Scaled inner factor, histogram / OpenBLAS | 26 | .99371 | .98600 | 1.000000000007 |
+| Full-view reuse, larger regression / system BLAS | 8 | .98258 | .97101 | 1.0 |
+| Adaptive approximate view selection / system BLAS | 8 | .59805 | .57748 | 1.002406 |
+| Adaptive approximate view selection / OpenBLAS | 8 | .61448 | .61070 | 1.002406 |
+
+Full-view regression is exact on the 32 reference conditions. The
+combined reuse arm replays all 110 historical point conditions:
+max RMSE difference vs Stage206 zero; max binary log-loss difference
+3.91e-11; each fitted model's portable prediction arrays identical.
+On the reference binary histogram timing panel, the selected scale
+arm has max absolute probability difference 3.70e-9. Recognized
+OpenBLAS uses its original optimized Gram/PCG instead of the native
+curvature kernel. Native Gram microbenchmarks on system BLAS showed
+.178-.450 of reference CPU, but 1.61-4.79 times OpenBLAS CPU.
+Consequently a universal native speedup would be misleading.
+
+The adaptive approximate arm queries .390/.403 of the full view-row
+pairs on the larger reference/OpenBLAS panels, with max per-condition
+RMSE ratio 1.011902 on both. The historical 32 regression conditions
+give geometric CPU ratio .90279, metric ratio .999841 and worst RMSE
+ratio 1.004955. Do not treat average accuracy as a uniform guarantee.
+
+An earlier single-repeat large panel (same datasets, seed 20761)
+promoted a fixed 4 or 6 views after 128 pilot rows. Fixed4 CPU
+geomean .48520, RMSE geomean 1.002917, worst 1.016577; fixed6
+.62822, 1.000930, worst 1.005790. Neither is a stable half-time,
+no-accuracy-loss result. Fixed-budget trial implementations are not
+shipped. Rejected experiments include sampled-curvature refresh
+plus penalty-path iterative screening (more HVPs offset fewer
+Hessian rebuilds), certified clipped-improvement view bounds
+(no views pruned), and row-restricted Schur gain upper bounds
+(reduced cross calculations but overhead offset savings). The
+prototype results are retained in the VM research evidence.
+No competitor speed or accuracy improvement is claimed here.

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add opt-in Stage207 full-view regression design reuse, binary
+  curvature-factor reuse and locally compiled weighted Gram/PCG
+  kernels with optimized-BLAS dispatch. Independently opt in to
+  experimental approximate residual-view screening; this changes
+  candidate selection and is not an accuracy-preserving guarantee.
+
 - Add experimental opt-in C++17 fused training kernels for primitive
   recipes, split statistics, weighted Hessian buffer assembly, local
   neighbor candidate banks and histogram/view screening; share binary
