@@ -239,35 +239,72 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
         with threadpool_limits(limits=1):
             return self._engine_.predict(A)
 
-    def calibrate_distribution(self, X, y, *, conditional=True, calibration_fraction=0.5):
-        """Learn signed residual CDFs and calibrate prediction intervals.
+    def calibrate_distribution(self, X, y, *, conditional=True, calibration_fraction=0.5,
+                               sample_weight=None, weight_mode="reference"):
+        """Learn residual distributions and calibrate prediction intervals.
 
-        X,y must be held-out observations, independent of point-model
-        training and any earlier model selection. This method does not
-        refit the point predictor. At least 20 rows must fall in each
-        of the reference and conformal partitions (40 rows by default).
-        Only scalar regression predictions are supported. Calibration
-        is unweighted; split-conformal coverage is marginal under
-        exchangeability, not a conditional coverage guarantee.
+        Supply held-out rows independent of point-model training. Scalar
+        regression and squared multi-output regression are supported,
+        not multi-quantile heads. The reference/conformal split needs at
+        least 20 rows per partition. With weight_mode="reference",
+        arbitrary sample weights affect only reference distribution
+        estimation, not the conformal ranks (including zero-weight rows
+        in the conformal partition). With weight_mode="importance",
+        supply known source-to-target covariate density ratios here and
+        at prediction time. See the coverage assumptions in the docs.
         """
         check_is_fitted(self, "_engine_")
         from ._internal.structured.residual_distribution import ResidualDistribution
+        from ._internal.structured.vector_distribution import VectorResidualDistribution, observation_weights
         A,full = _predict_input(self,X,return_full=True)
         f = np.asarray(self._predict_adapted(A),dtype=float)
         y = np.asarray(y,dtype=float)
-        if y.ndim==2 and y.shape[1]==1:
+        if y.ndim==2 and y.shape[1]==1 and f.ndim==1:
             y = y[:,0]
-        if f.ndim!=1 or y.shape!=f.shape or not np.isfinite(y).all():
-            raise ValueError("Distribution calibration requires finite scalar regression targets")
+        if (getattr(self,"_quantiles_",None) is not None or f.ndim not in (1,2)
+                or y.shape!=f.shape or not np.isfinite(y).all()):
+            raise ValueError("Distribution calibration requires finite scalar or multi-output regression targets, not multi-quantile heads")
+        if weight_mode not in ("reference","importance"):
+            raise ValueError("weight_mode must be 'reference' or 'importance'")
+        if weight_mode=="importance" and sample_weight is None:
+            raise ValueError("Importance calibration requires sample_weight density ratios")
+        w = None if sample_weight is None else observation_weights(sample_weight,len(y))
         positive = self.fit_diagnostics_["loss"] in ("poisson","gamma","tweedie")
         if positive and np.any(y<0):
             raise ValueError("Log-link calibration requires nonnegative targets")
+        # Exact Stage201 scalar path for ordinary and constant reference
+        # weights. Old calibrated pickles also retain this behavior.
+        scalar = f.ndim==1
+        seed = _check_seed(self.random_state)
+        # This dispatch may inspect only the reference weights, never
+        # the conformal weights. A global constancy check could itself
+        # leak calibration-covariate information into the score function.
+        uniform_reference = w is None
+        if scalar and w is not None and weight_mode=="reference":
+            frac = float(calibration_fraction)
+            if not 0<frac<1:
+                raise ValueError("calibration_fraction must lie in (0, 1)")
+            m = int(np.ceil(len(y)*frac))
+            if m>=20 and len(y)-m>=20:
+                a = np.random.default_rng(seed+20191).permutation(len(y))[:len(y)-m]
+                uniform_reference = bool(w[a[0]]>0 and np.all(w[a]==w[a[0]]))
         with threadpool_limits(limits=1):
-            dist = ResidualDistribution(_check_seed(self.random_state),conditional,
-                                        calibration_fraction).fit(full,f,y)
+            if scalar and weight_mode=="reference" and uniform_reference:
+                dist = ResidualDistribution(seed,conditional,calibration_fraction).fit(full,f,y)
+                diagnostics = dict(dist.diagnostics,outputs=1,weight_mode="reference",
+                                   weighted_reference=w is not None,
+                                   coverage_assumption="exchangeability")
+                thresholds = dist.thresholds.copy()
+            else:
+                ff = f[:,None] if scalar else f
+                yy = y[:,None] if scalar else y
+                dist = VectorResidualDistribution(seed,conditional,calibration_fraction,
+                                                  weight_mode).fit(full,ff,yy,w)
+                diagnostics = dict(dist.diagnostics)
+                thresholds = dist.thresholds[0].copy() if scalar else dist.thresholds.copy()
         self._residual_distribution_ = dist
-        self.residual_thresholds_ = dist.thresholds.copy()
-        self.distribution_diagnostics_ = dict(dist.diagnostics)
+        self.residual_thresholds_ = thresholds
+        self.distribution_diagnostics_ = diagnostics
         self._distribution_nonnegative_ = positive
         return self
 
@@ -276,44 +313,82 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
         A,full = _predict_input(self,X,return_full=True)
         f = self._predict_adapted(A)
         dist = self._residual_distribution_
-        return dist,dist.group_ids(full,f),f
+        ff = f[:,None] if f.ndim==1 and hasattr(dist,"n_outputs") else f
+        return dist,dist.group_ids(full,ff),f
+
+    @staticmethod
+    def _distribution_grid(thresholds,k):
+        from ._internal.structured.residual_distribution import _levels
+        t = np.asarray(thresholds,dtype=float)
+        if t.ndim<=1:
+            return np.broadcast_to(_levels(t,"thresholds"),(k,max(1,t.size)))
+        if t.ndim!=2 or t.shape[0]!=k or not t.shape[1] or not np.isfinite(t).all():
+            raise ValueError("thresholds must be a finite shared grid or an output-by-grid matrix")
+        return t
 
     def predict_residual_cdf(self, X, thresholds=None):
-        """P(Y-predict(X) <= threshold | X), empirical signed residual CDF."""
+        """Signed residual CDF; shape (n,G) or (n,K,G) for K outputs."""
         from ._internal.structured.residual_distribution import _levels
-        dist,g,_ = self._distribution_inputs(X)
-        t = self.residual_thresholds_ if thresholds is None else _levels(thresholds,"thresholds")
-        return dist.cdf(g,t)
+        dist,g,f = self._distribution_inputs(X)
+        t = self.residual_thresholds_ if thresholds is None else thresholds
+        if not hasattr(dist,"n_outputs"):
+            return dist.cdf(g,_levels(t,"thresholds"))
+        out = dist.cdf(g,self._distribution_grid(t,dist.n_outputs))
+        return out[:,0,:] if f.ndim==1 else out
 
     def predict_survival(self, X, thresholds=None):
-        """P(Y-predict(X) > threshold | X) on fitted or specified residual grid."""
+        """Signed residual survival; one minus the residual CDF."""
         return 1.-self.predict_residual_cdf(X,thresholds)
 
     def predict_distribution(self, X, thresholds):
-        """Conditional predictive CDF P(Y <= threshold | X) on a response grid."""
+        """Response marginal CDFs, on a shared or per-output grid."""
         from ._internal.structured.residual_distribution import _levels
         dist,g,f = self._distribution_inputs(X)
-        t = _levels(thresholds,"thresholds")
-        out = dist.cdf(g,t[None,:]-f[:,None])
+        if not hasattr(dist,"n_outputs"):
+            t = _levels(thresholds,"thresholds")
+            out = dist.cdf(g,t[None,:]-f[:,None])
+            if self._distribution_nonnegative_:
+                out[:,t<0] = 0.
+            return out
+        ff = f[:,None] if f.ndim==1 else f
+        t = self._distribution_grid(thresholds,dist.n_outputs)
+        out = dist.cdf(g,t[None,:,:]-ff[:,:,None])
         if self._distribution_nonnegative_:
-            out[:,t<0] = 0.
-        return out
+            out = np.where(t[None,:,:]<0,0.,out)
+        return out[:,0,:] if f.ndim==1 else out
 
     def predict_quantiles(self, X, quantiles=(0.1,0.5,0.9)):
-        """Empirical conditional response quantiles, in the requested order."""
+        """Empirical response marginal quantiles, in requested level order."""
         dist,g,f = self._distribution_inputs(X)
-        p = f[:,None]+dist.quantiles(g,quantiles)
+        if hasattr(dist,"n_outputs"):
+            ff = f[:,None] if f.ndim==1 else f
+            p = ff[:,:,None]+dist.quantiles(g,quantiles)
+            if f.ndim==1:
+                p = p[:,0,:]
+        else:
+            p = f[:,None]+dist.quantiles(g,quantiles)
         return np.maximum(p,0.) if self._distribution_nonnegative_ else p
 
-    def predict_interval(self, X, coverage=0.9):
-        """Split-conformal marginal prediction intervals, shape (n,2).
+    def predict_interval(self, X, coverage=0.9, *, simultaneous=False, test_weight=None):
+        """Prediction intervals, shape (n,2) or (n,K,2).
 
-        A requested coverage above m/(m+1) yields unbounded endpoints
-        for m conformal rows (nonnegative targets retain a zero lower
-        endpoint). This is not a confidence interval for the mean.
+        Default coverage is marginal for each output. simultaneous=True
+        calibrates the maximum score across outputs, giving a joint
+        rectangular prediction region. Importance mode requires positive
+        per-query density ratios in test_weight (same units as calibration).
+        Unattainable conformal ranks yield unbounded endpoints.
         """
         dist,g,f = self._distribution_inputs(X)
-        p = f[:,None]+dist.interval(g,coverage)
+        if hasattr(dist,"n_outputs"):
+            ff = f[:,None] if f.ndim==1 else f
+            p = ff[:,:,None]+dist.interval(g,coverage,simultaneous=simultaneous,
+                                           test_weight=test_weight)
+            if f.ndim==1:
+                p = p[:,0,:]
+        else:
+            if test_weight is not None:
+                raise ValueError("test_weight is only used with importance calibration")
+            p = f[:,None]+dist.interval(g,coverage)
         return np.maximum(p,0.) if self._distribution_nonnegative_ else p
 
     def score(self, X, y, sample_weight=None):

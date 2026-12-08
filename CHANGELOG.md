@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Extend residual calibration to multi-output squared regression with
+  shared conditional strata, marginal CDFs and maximum-score simultaneous
+  intervals. Add weighted reference distributions and known-covariate-shift
+  importance conformal calibration with a query-specific infinity atom.
+
 - Support wide dense inputs through bounded supervised marginal screening
   and optional omitted-feature residual projections; preserve the <=64
   adapted-feature path.

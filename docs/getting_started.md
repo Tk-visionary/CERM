@@ -43,9 +43,18 @@ particularly the regression residual correction. Load only trusted files.
 
 
 For conditional residual quantiles and prediction intervals, fit a scalar
-regression model on proper training data, then calibrate on a separate
+or multi-output squared regression model on proper training data, then calibrate on a separate
 held-out sample. Keep the final test data separate from both. Call
 `model.calibrate_distribution(X_cal, y_cal)` followed by
 `model.predict_interval(X_test, coverage=0.9)`. The default calibration
 requires at least 40 held-out rows and uses split conformal marginal coverage
 under exchangeability. See [API reference](api_reference.md).
+
+
+For multi-output predictions, use simultaneous=True in predict_interval
+to calibrate the event that every output lies in its interval.
+Reference-only calibration weights are supplied via sample_weight in
+calibrate_distribution. For known covariate-shift density ratios, use
+weight_mode="importance" and pass the corresponding test_weight on
+predict_interval. Do not apply the covariate-shift guarantee to arbitrary
+or estimated weights. See [API reference](api_reference.md).

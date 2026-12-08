@@ -126,7 +126,7 @@ For group g, mix the global and group empirical signed-residual CDFs
 with local weight n_g/(n_g+16). This yields a monotone, normalized
 discrete CDF; inverse quantiles use its exact empirical support. Add the
 point prediction to residual quantiles. For log-link models, clip
-response-scale draws/quantiles/intervals at zero; residual survival
+response-scale quantiles/intervals at zero; residual survival
 itself remains on the signed residual scale.
 
 For coverage c, take reference-distribution quantiles at (1-c)/2
@@ -142,3 +142,66 @@ It is not a guarantee of conditional coverage, a confidence interval
 for the mean, or a guarantee that the empirical CDF is calibrated.
 Do not tune the point model or select calibration choices on these
 same conformal/test outcomes.
+
+
+## Shared multi-output and weighted calibration (Stage202)
+
+The Stage201 scalar, unweighted reference route is preserved exactly.
+For vector responses and nonuniform reference weights, the new
+VectorResidualDistribution uses a single reference partition shared
+across outputs. Candidate axes include all adapted features and each
+point-prediction column. Residual and log-absolute-residual signals are
+standardized per output; average their weighted explained variation
+when choosing a split. This avoids choosing an axis solely because one
+target has large physical units. Weighted quantile cuts and a minimum
+effective group size of 12 guard the reference search. A group with
+weights w has effective count (sum w)^2 / sum(w^2); shrinkage toward
+the global weighted ECDF uses effective count / (effective count + 16).
+Zero reference weights contribute no empirical mass. CDFs use sorted
+positive-weight support and cumulative mass, and quantiles invert
+the exact empirical mixture. These are marginal empirical distributions,
+not a consistent estimator of an arbitrary multivariate conditional law.
+
+For each reference stratum g and output j, take marginal bounds
+L_gj,U_gj and positive scale s_gj as in Stage201. Compute on a separate
+conformal row i the vector of scores
+
+    S_ij = max(L_gj - r_ij, r_ij - U_gj, 0) / s_gj.
+
+With independent exchangeable conformal/test rows, calibrating each
+score column at rank ceil((m+1)c) provides marginal coverage c for
+that output. For simultaneous coverage, replace the vector score
+by max_j S_ij and calibrate that one scalar rank, then inflate each
+output by the same rank value times its own s_gj. The event that the
+maximum score is below the calibrated value is exactly the event that
+all outputs lie in the rectangle. This uses paired residual rows and
+does not assume independent outputs. Bonferroni correction is a
+separate valid but possibly more conservative construction.
+
+Arbitrary sample weights default to the **reference** mode: they
+affect only the reference distribution and its score function, not
+the conformal ranks. The reference weight choice must not use the
+conformal or test outcomes/rows. No covariate-shift coverage guarantee
+follows merely from weighting the reference distribution. The scalar
+uniform-reference optimization tests constancy only on reference rows.
+
+**Importance mode** implements weighted split conformal under known
+covariate shift. Suppose the conformal rows are iid from source P,
+the test row is independent from target Q, Q_X is absolutely
+continuous with respect to P_X, Q(Y|X)=P(Y|X), and w(X)=dQ_X/dP_X is
+known up to a common positive factor. Conditional on the independent
+point-model and reference fit, replace the unweighted score rank by
+the c-quantile of the measure with masses proportional to w(X_i) on
+each conformal score S_i and w(x) on positive infinity. Equivalently,
+select the smallest score whose cumulative calibration weight is at
+least c * (sum_i w(X_i) + w(x)); if none exists, use infinity.
+This applies to either a marginal output score or the maximum score.
+The resulting guarantee is target-population marginal coverage (or
+whole-vector marginal coverage for the maximum score) under these
+assumptions, not coverage conditional on a test feature vector or the
+realized calibration sample. Zero calibration mass yields infinity.
+Density-ratio estimation, arbitrary weighting for survey/dependence
+designs and estimated-ratio coverage bounds are not implemented.
+
+Reference: Tibshirani, Barber, Candes and Ramdas (2019),
+[Conformal Prediction Under Covariate Shift](https://proceedings.neurips.cc/paper/2019/hash/8fb21ee7a2207526da55a679f0332de2-Abstract.html).

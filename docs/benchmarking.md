@@ -79,3 +79,47 @@ Conditional partition selected on 5/10 real splits. These are small
 exploratory functional comparisons, not conditional coverage guarantees
 or competitive GBDT evaluations. All metrics are test-derived; no test
 labels enter fitting or calibration.
+
+
+## Multi-output and weighted calibration (Stage202)
+
+Independent point-training/reference/conformal/test partitions, fixed
+policy, four splits per multi-output scenario. Correlated synthetic
+heteroscedastic responses use 1000 point-training rows, 500 reference,
+500 conformal and 1000 test rows. Energy heating/cooling is a reused
+real panel with half training, quarter held-out calibration, quarter
+test. Target simultaneous coverage 90%; the marginal method instead
+targets 90% separately per output. Means across splits:
+
+| Scenario | Marginal intervals: joint coverage | Max-score: joint coverage | Bonferroni: joint coverage | Max-score / Bonferroni mean width ratio |
+| --- | ---: | ---: | ---: | ---: |
+| Synthetic K=2 | .8705 | .91125 | .9440 | .83767 |
+| Synthetic K=5 | .75225 | .89875 | .9505 | .69305 |
+| Synthetic K=10 | .6335 | .9080 | .95125 | .66917 |
+| Energy K=2 | .859375 | .882813 | .925781 | .87324 |
+
+Width ratios are means of paired per-split ratios. The methods have
+different realized coverage, so smaller width is not an unconditional
+superiority claim. Empirical coverage averaged over a small number of
+splits can fall below 90% even when the theoretical marginal guarantee
+holds under its assumptions.
+
+A second synthetic experiment changes a binary covariate's prevalence
+from .15 (source) to .75 (target), leaving Y|X unchanged. The true
+density ratios are 5 for the high-noise group and .25/.85 otherwise.
+Eight independent trials per output count, 700 source training, 500
+reference, 500 conformal and 1800 target test rows. Global reference
+CDFs (conditional=False) isolate the weighting mechanism. Target
+90% whole-vector coverage:
+
+| Outputs | Unweighted | Reference weights only | Importance conformal |
+| --- | ---: | ---: | ---: |
+| 1 | .552569 | .888333 | .908125 |
+| 3 | .519583 | .733889 | .894792 |
+
+Mean widths for K=1 are 2.254/6.335/6.791; for K=3 they are
+3.869/5.783/7.801. Mean effective conformal sample size in importance
+mode is 132.9 of 500. No infinite intervals in these simulated trials.
+The example uses exact, not estimated, ratios and deliberately large
+shift. These are functionality/coverage checks, not a broad efficiency
+or predictive-accuracy benchmark.

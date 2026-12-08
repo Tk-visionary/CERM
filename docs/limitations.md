@@ -21,9 +21,14 @@ state may change across releases; use held-out evaluation.
   loss-aware adaptive growth and solver acceleration remain research.
 - Conditional residual distributions use a simple one-axis empirical
   partition. Calibration must use independent held-out observations,
-  not training residuals. Scalar predictions only, unweighted calibration,
-  marginal exchangeability-based coverage only. Very high coverage
-  can produce infinite bounds; this is not censored survival analysis.
+  not training residuals. Scalar and multi-output squared predictions
+  have marginal empirical distributions; no general joint CDF or
+  multi-quantile head calibration. Simultaneous regions are rectangles.
+  Reference weights do not reweight conformal ranks; importance mode
+  requires known covariate density ratios and invariant conditional
+  response law. Neither mode guarantees conditional coverage. Very high
+  coverage or large query weights can produce infinite bounds; this is
+  not censored survival analysis.
 - Offsets/exposure, portable exports,
   native prediction compilation, advanced historical tuning and
   detailed legacy inspection are not supported by the new defaults.

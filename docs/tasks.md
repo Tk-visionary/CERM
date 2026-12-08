@@ -28,7 +28,10 @@ reference compiler for all rows/tasks, not the optimized scalar routes.
 All paths need at least 20 effective training rows. Input adaptation
 supports numeric missingness and scalar categories. More than 64 adapted
 features selects a bounded supervised screening/projection path across all
-11 tasks. Scalar regression additionally supports conditional signed-residual
-distributions and marginal prediction intervals after independent
-held-out calibration (unweighted calibration, at least 40 rows by default). See [limitations](limitations.md) for unsupported features
+11 tasks. Scalar and multi-output squared regression support conditional
+signed-residual marginal distributions and prediction intervals after
+independent held-out calibration (at least 40 rows by default).
+Multi-output intervals support both per-output and simultaneous coverage.
+Reference weighting and known-density-ratio conformal calibration are
+supported; multi-quantile heads cannot be residual-calibrated. See [limitations](limitations.md) for unsupported features
 and [migration](legacy.md) for legacy-only support.
