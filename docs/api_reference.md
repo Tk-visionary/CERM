@@ -126,3 +126,48 @@ pickle/joblib persistence and metadata routing where sklearn exposes it.
 The [task matrix](tasks.md) and [limitations](limitations.md) describe
 supported domains and shapes. Legacy methods and constructor parameters
 are not silently translated; see [migration](legacy.md).
+
+
+## Portable inference
+
+Both primary estimators and their structured compatibility names expose
+export(path). It atomically writes one versioned data-only file and returns
+a pathlib.Path. The extension .cerm is a convention; no directory, pickle,
+native shared library, or serialized training object is required.
+
+load_portable(path), exported from cerm, returns an inference-only
+regressor or classifier, not a trainable sklearn estimator. It exposes
+predict, plus predict_proba/decision_function for classification.
+A calibrated regressor retains the residual CDF, survival, quantile and
+interval prediction methods, including the offset, exposure, simultaneous
+and test_weight options. An uncalibrated artifact cannot provide prediction
+intervals or be calibrated after loading. Export again after calibrating
+or refitting the training estimator.
+
+Numeric feature positions and fitted string column names are retained.
+String, boolean, integer and finite real labels and scalar categories
+are supported; nonprimitive object categories (timestamps, custom objects,
+etc.) and unsigned integer arrays above int64 range are not supported by
+format v1. Output label values are preserved; exact original array dtype
+is not part of the format contract. Input width and named-column order
+are checked. Float arrays are stored as little-endian float64; integer
+arrays as int64. The loader checks the version, digest, data types, sizes,
+and fixed inference instruction set. The SHA-256 digest is not a
+signature or authentication mechanism. Trust the source of any model.
+
+For an inference-only deployment, build the small Python runtime archive
+from the same source revision:
+
+```bash
+python scripts/build_portable_runtime.py runtime.zip
+```
+
+Place runtime.zip on PYTHONPATH in an isolated environment with NumPy,
+SciPy, pandas and threadpoolctl installed (requirements.txt in the zip).
+Do not mix it with a different installed CERM version. The archive
+contains no sklearn estimators, training solvers, C compiler or legacy
+engine. Ordinary CERM wheels still declare training dependencies.
+The portable representation is not ONNX, a C/C++ ABI, or the former
+finite-state portable program format. Cross-version migration beyond
+format v1 is not yet established. See [architecture](architecture.md)
+and [limitations](limitations.md).

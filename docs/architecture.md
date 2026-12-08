@@ -243,3 +243,48 @@ include the full observed metadata. Exposure changes do not by
 themselves define how residual distributions should scale. Conditional
 strata still use adapted features and point predictions; this is not
 a distribution-specific count likelihood for residual calibration.
+
+
+## Frozen portable inference (Stage204)
+
+The portable file is a canonical JSON object with four fields:
+format ("cerm.structured.portable"), version (integer 1), sha256
+(hex digest of the canonical state object), and state. Arrays use a
+fixed tag, shape and base64 little-endian bytes (float64, int64,
+boolean); primitive label arrays are stored explicitly. JSON keys
+are sorted, compact separators and ASCII escaping are used, and
+nonfinite floating-point values are rejected. No Python object graph,
+module/class name resolution, eval, pickle, or executable program
+appears in the data. A 512 MiB file/array limit and structural checks
+reject unsupported formats and malformed states. These are defensive
+checks, not a resource sandbox for adversarial inputs.
+
+The exporter retains only the fitted input adapter, optional wide
+projection, quantile knots, selected recipes, routing cuts, coefficients,
+link/crossing rule, class labels and binary histogram corrections. For
+a regional residual smoother, retain donor coordinates in each selected
+metric view, final standardized donor residuals, clip scale, and the
+parameters of any learned metric. The training targets, full design
+matrix, Gram statistics, RNG, optimizer and validation search state are
+not serialized. Exact neighbor inference still requires donor geometry,
+so this format is not a privacy mechanism or a fixed-size model.
+
+The runtime evaluates the versioned root/local recipe instruction set,
+the same disjoint route, the same ordered coefficients and correction
+functions, and the same inverse link. Local ridge interpolation uses
+the same SciPy KD-tree and NumPy linear algebra as the fitted model.
+No training, recipe discovery or native compilation is performed.
+All supported recipe evaluation opcodes are checked against the
+training evaluator. Shared distribution prediction methods are reused,
+and calibrated empirical support/CDF tables, paired calibration
+residuals and optional density-ratio weights are preserved, not recomputed
+from training data. Importance intervals still require query weights.
+
+An optional source-generated runtime.zip contains the explicit
+18-file Python inference dependency closure and license notices.
+It can run separately from the training package with NumPy, SciPy,
+pandas and threadpoolctl. The standard CERM package defers importing
+its estimators until requested, so load_portable does not load sklearn.
+Floating-point library/platform differences and nearest-neighbor ties
+can affect results; same-stack exact replay is tested, cross-stack
+agreement is numerical rather than a bitwise cross-platform guarantee.

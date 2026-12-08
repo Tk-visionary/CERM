@@ -10,6 +10,7 @@ from threadpoolctl import threadpool_limits
 from ._internal.structured.weights import validate_weights
 from ._internal.structured.input_adapter import InputAdapter, categorical_mask
 from ._internal.structured.known_predictor import LOG_LINK, known_term, prepare_regression, apply_identity
+from ._portable.distribution import DistributionInference
 
 
 def _check_seed(seed):
@@ -73,7 +74,7 @@ def _input_diagnostics(estimator, adapter):
         estimator.fit_diagnostics_["wide_screen"] = adapter.reducer.diagnostics()
 
 
-class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
+class CERMStructuredRegressor(DistributionInference, RegressorMixin, BaseEstimator):
     """Structured regression, including reference loss and multi-output heads.
 
     Single-output squared regression retains the Stage182 adaptive regional
@@ -86,8 +87,8 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
     feature screening and optional residual projections. Missing numeric entries
     are imputed from training data. Nonuniform sample weights use the shared
     reference head. Known offsets are supported for all regression losses;
-    positive exposure is supported for Poisson. No embedding inputs or
-    portable export. Trusted pickle/joblib persistence only.
+    positive exposure is supported for Poisson. No embedding inputs.
+    Data-only portable export and trusted pickle/joblib persistence supported.
 
     Parameters
     ----------
@@ -128,6 +129,12 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
         tags.target_tags.multi_output = True
         tags.input_tags.allow_nan = True
         return tags
+
+    def export(self, path):
+        """Atomically write a versioned, data-only portable inference file."""
+        check_is_fitted(self, "_engine_")
+        from ._portable.exporter import export_model
+        return export_model(self,path)
 
     def fit(self, X, y, sample_weight=None, offset=None, exposure=None):
         """Fit the regression function with optional known predictor terms.
@@ -351,82 +358,6 @@ class CERMStructuredRegressor(RegressorMixin, BaseEstimator):
         ff = f[:,None] if f.ndim==1 and hasattr(dist,"n_outputs") else f
         return dist,dist.group_ids(full,ff),f
 
-    @staticmethod
-    def _distribution_grid(thresholds,k):
-        from ._internal.structured.residual_distribution import _levels
-        t = np.asarray(thresholds,dtype=float)
-        if t.ndim<=1:
-            return np.broadcast_to(_levels(t,"thresholds"),(k,max(1,t.size)))
-        if t.ndim!=2 or t.shape[0]!=k or not t.shape[1] or not np.isfinite(t).all():
-            raise ValueError("thresholds must be a finite shared grid or an output-by-grid matrix")
-        return t
-
-    def predict_residual_cdf(self, X, thresholds=None, *, offset=None, exposure=None):
-        """Signed residual CDF; shape (n,G) or (n,K,G) for K outputs."""
-        from ._internal.structured.residual_distribution import _levels
-        dist,g,f = self._distribution_inputs(X,offset,exposure)
-        t = self.residual_thresholds_ if thresholds is None else thresholds
-        if not hasattr(dist,"n_outputs"):
-            return dist.cdf(g,_levels(t,"thresholds"))
-        out = dist.cdf(g,self._distribution_grid(t,dist.n_outputs))
-        return out[:,0,:] if f.ndim==1 else out
-
-    def predict_survival(self, X, thresholds=None, *, offset=None, exposure=None):
-        """Signed residual survival; one minus the residual CDF."""
-        return 1.-self.predict_residual_cdf(X,thresholds,offset=offset,exposure=exposure)
-
-    def predict_distribution(self, X, thresholds, *, offset=None, exposure=None):
-        """Response marginal CDFs, on a shared or per-output grid."""
-        from ._internal.structured.residual_distribution import _levels
-        dist,g,f = self._distribution_inputs(X,offset,exposure)
-        if not hasattr(dist,"n_outputs"):
-            t = _levels(thresholds,"thresholds")
-            out = dist.cdf(g,t[None,:]-f[:,None])
-            if self._distribution_nonnegative_:
-                out[:,t<0] = 0.
-            return out
-        ff = f[:,None] if f.ndim==1 else f
-        t = self._distribution_grid(thresholds,dist.n_outputs)
-        out = dist.cdf(g,t[None,:,:]-ff[:,:,None])
-        if self._distribution_nonnegative_:
-            out = np.where(t[None,:,:]<0,0.,out)
-        return out[:,0,:] if f.ndim==1 else out
-
-    def predict_quantiles(self, X, quantiles=(0.1,0.5,0.9), *, offset=None, exposure=None):
-        """Empirical response marginal quantiles, in requested level order."""
-        dist,g,f = self._distribution_inputs(X,offset,exposure)
-        if hasattr(dist,"n_outputs"):
-            ff = f[:,None] if f.ndim==1 else f
-            p = ff[:,:,None]+dist.quantiles(g,quantiles)
-            if f.ndim==1:
-                p = p[:,0,:]
-        else:
-            p = f[:,None]+dist.quantiles(g,quantiles)
-        return np.maximum(p,0.) if self._distribution_nonnegative_ else p
-
-    def predict_interval(self, X, coverage=0.9, *, simultaneous=False, test_weight=None,
-                         offset=None, exposure=None):
-        """Prediction intervals, shape (n,2) or (n,K,2).
-
-        Default coverage is marginal for each output. simultaneous=True
-        calibrates the maximum score across outputs, giving a joint
-        rectangular prediction region. Importance mode requires positive
-        per-query density ratios in test_weight (same units as calibration).
-        Unattainable conformal ranks yield unbounded endpoints.
-        """
-        dist,g,f = self._distribution_inputs(X,offset,exposure)
-        if hasattr(dist,"n_outputs"):
-            ff = f[:,None] if f.ndim==1 else f
-            p = ff[:,:,None]+dist.interval(g,coverage,simultaneous=simultaneous,
-                                           test_weight=test_weight)
-            if f.ndim==1:
-                p = p[:,0,:]
-        else:
-            if test_weight is not None:
-                raise ValueError("test_weight is only used with importance calibration")
-            p = f[:,None]+dist.interval(g,coverage)
-        return np.maximum(p,0.) if self._distribution_nonnegative_ else p
-
     def score(self, X, y, sample_weight=None, *, offset=None, exposure=None):
         """R2, or negative mean pinball loss for multi-quantile regression."""
         check_is_fitted(self, "_engine_")
@@ -458,7 +389,7 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
     two-dimensional 0/1 indicator matrix, including constant labels.
     Nonuniform weights use the shared reference head. Missing values and
     scalar categories are adapted from training data. Trusted
-    pickle/joblib only; no portable/native export.
+    pickle/joblib and data-only portable export; no native deployment export.
 
     Parameters
     ----------
@@ -480,6 +411,12 @@ class CERMAdaptiveClassifier(ClassifierMixin, BaseEstimator):
         tags.target_tags.multi_output = True
         tags.input_tags.allow_nan = True
         return tags
+
+    def export(self, path):
+        """Atomically write a versioned, data-only portable inference file."""
+        check_is_fitted(self, "_engine_")
+        from ._portable.exporter import export_model
+        return export_model(self,path)
 
     def fit(self, X, y, sample_weight=None):
         """Select and fit a structured classification head."""

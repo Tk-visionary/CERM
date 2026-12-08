@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import cerm  # noqa: E402
 
 SYMBOLS = {
+    "load_portable": "Load a versioned data-only structured inference model.",
     "__version__": "Installed package version.",
     "show_versions": "Report Python and dependency versions.",
     "CERMRegressor": "Default structured regression, generalized loss and multi-output estimator.",
@@ -26,6 +27,7 @@ SYMBOLS = {
 }
 
 METHODS = {
+    "export": "Write a versioned data-only inference file atomically.",
     "fit": "Fit representation and coefficients; optional weights and regression known terms.",
     "predict": "Return task predictions; regression accepts new known terms.",
     "predict_proba": "Return class probabilities or per-label positive probabilities.",

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add versioned data-only structured export and load_portable inference
+  for all current tasks and calibrated distributions, including known
+  predictor terms. Provide a reproducible inference-only runtime zip
+  without training/legacy implementations or native compilation.
+
 - Support known regression offsets and Poisson exposure with exact
   target/weight transformations, including prediction, scoring and
   residual distribution calibration.
