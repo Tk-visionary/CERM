@@ -78,7 +78,7 @@ def uniform_pilot(n,m,seed):
 
 
 
-def final_moments(basis,X,Y,block=4096,*,renderer=None,ledger=None,pilot_indices=None):
+def final_moments(basis,X,Y,block=4096,*,renderer=None,ledger=None,pilot_indices=None,raw_renderer=None):
     """Exact fit over all rows, adding only missing moments if supplied."""
     g=basis.grammar;p=len(g.active)
     if ledger is None:
@@ -94,8 +94,10 @@ def final_moments(basis,X,Y,block=4096,*,renderer=None,ledger=None,pilot_indices
         batches=complement_blocks(X,Y,pilot_indices,block)
         counted=ledger.rows
     for xb,yb in batches:
-        C=g.coords(xb)
-        A=matrix(C,g.active,g.eval) if renderer is None else renderer(C)
+        if raw_renderer is None:
+            C=g.coords(xb)
+            A=matrix(C,g.active,g.eval) if renderer is None else renderer(C)
+        else:A=raw_renderer(xb)
         G+=A.T@A;H+=A.T@yb;counted+=len(xb)
     if counted!=len(X):raise ValueError("incomplete exact moment ledger")
     beta=np.ascontiguousarray(inv(chol(G+np.diag(penalty(p))),H))

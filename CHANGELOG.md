@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add experimental shared-support knot-overlap final solves with
+  exact right-space compression, pilot-preconditioned iterative
+  optimization and a conservative structural gate; fuse nested
+  coordinate search and selected recipe evaluation for direct
+  complement fitting. Default and portable v1 remain unchanged.
+
 - Add experimental exact accepted-dictionary moment ledgers, reusing
   pilot normal equations in a complement-only full-data refit and
   recycling unsketched residual response moments. Defaults and

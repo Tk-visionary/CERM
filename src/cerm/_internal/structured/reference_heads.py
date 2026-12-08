@@ -37,6 +37,9 @@ class ReferenceHeads:
         mo215=os.environ.get("CERM_MULTIOUTPUT_215","off")
         if mo215 in ("moment","compiled"):
             mo213=mo215
+        mo216=os.environ.get("CERM_MULTIOUTPUT_216","off")
+        if mo216 in ("overlap","auto","fused"):
+            mo215="moment";mo213="moment"
         if mo213 in ("shared","informative","moment","compiled"):
             mo_mode="log"
         mo=isinstance(self.loss,MultiSquaredLoss) and mo_mode in ("profile","adaptive","fast","log") and sample_weight is None
@@ -45,7 +48,8 @@ class ReferenceHeads:
             solve=fit_logarithmic_multioutput if mo_mode.startswith("log") else fit_multioutput_profile
             if mo213 in ("shared","informative","moment","compiled"):
                 selected,basis_diag=solve(X,y,self.seed,mo_mode,discovery=mo213,
-                                          ledger=mo215 in ("moment","compiled"))
+                                          ledger=mo215 in ("moment","compiled"),
+                                          matrixfree=mo216 if mo216 in ("overlap","auto","fused") else None)
             else:
                 selected,basis_diag=solve(X,y,self.seed,mo_mode)
             if selected is not None:

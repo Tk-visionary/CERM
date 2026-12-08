@@ -777,3 +777,91 @@ ledger moment CPU ratios .909364/.898570/.912149/.932405
 1.012478 (geomean .946454). All RMSE values agree with each
 corresponding Stage214 arm within numerical precision. The
 64-output compiled arm is slightly slower.
+
+
+## Stage216 support-overlap and nested coordinate evaluation
+
+Frozen Stage215 moment baseline, single thread, warmed kernels,
+alternating paired median process CPU. Initial row-cache CG (dense
+or shared local support factors) and shared Krylov/within-family
+preconditioning trials were slower: on 12 development synthetic
+conditions, dense/grouped CG CPU ratios 1.855/2.235 and shared
+Galerkin/matched CG/matched Galerkin ratios 1.859/2.759/2.438.
+The exact objective was preserved, but repeated row passes
+dominated. Forced sparse-overlap on the SARCOS development split
+was also slower (1.083 vs .239s). Rejected row-cache methods are
+retained only in VM development evidence. Final policy accumulates
+overlap moments once and uses a structural gate, with separate
+nested renderer control.
+
+| Learned-dictionary panel | Fused CPU / Stage215 | Auto CPU / Stage215 | Auto overlap selected |
+| --- | ---: | ---: | ---: |
+| New synthetic 18, OpenBLAS | .904910 | .928585 | 0/18 |
+| External 3, OpenBLAS | 1.028076 | 1.017874 | 0/3 |
+| External 3, system BLAS | .993849 | .995459 | 0/3 |
+| Reused large scaling 3, OpenBLAS | .855323 | .857816 | 0/3 |
+| Reused output scaling 4, OpenBLAS | .913511 | .942562 | 0/4 |
+
+Geometric ratios. New synthetic seeds21651/21652/21653, 32768 train
+4096 test, global/local/heteroskedastic nonlinear, K=2/8, three
+repeats. Reused external and large panels five repeats, K=2/8/32/64
+panel three. Learned-dictionary predictions are identical in all
+measured cases; both current and prior portable readers agree.
+No new GBDT comparison or real-data generalization evidence.
+External real panels show no reliable overall speedup, and prior
+accuracy limitations remain. Auto gate rejects SARCOS; other
+external cases are full-row. The normal final Gram remains on
+these learned dictionaries. New synthetic gains are due to the
+nested renderer, not sparse overlap. All18 new synthetic and all
+large/output-scaling cases faster in both retained arms.
+At262144 reused synthetic rows, Stage215 .7730s versus fused
+.6449s and auto .6421s (RMSE .350332 unchanged), with identical
+outer pilot.
+
+Separately test frozen richer dictionaries using the existing
+CERM recipe grammar, not the current structure-search policy.
+Two new seeds21661/21662, 32768 rows, K=4, 2048 pilot rows,
+3 repetitions, same dictionary and original ridge. Three axis
+families, two tensor families, or their mixture; 16/32/64
+directions per family, alternating coarse/fine 9/17 (axis) or
+5/9 (tensor) grids. This is final-refit-only evidence; excludes
+structure discovery and pilot ledger construction.
+
+| Fixed dictionary, seed21661 | Original width | Reduced width (overlap) | Stage215 s | Fused s | Forced overlap CG s | Auto s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Axis16 | 49 | 49 | .04527 | .03192 | .04996 | .03229 |
+| Axis32 | 97 | 52 | .07068 | .05959 | .04978 | .04839 |
+| Axis64 | 193 | 52 | .11872 | .11056 | .05400 | .05096 |
+| Tensor16 | 33 | 33 | .03319 | .02254 | .05245 | .02232 |
+| Tensor32 | 65 | 65 | .04765 | .03669 | .05594 | .03616 |
+| Tensor64 | 129 | 129 | .08268 | .07146 | .06692 | .06706 |
+| Mixed16 | 81 | 81 | .05269 | .04290 | .08040 | .04303 |
+| Mixed32 | 161 | 116 | .09345 | .08405 | .08751 | .07921 |
+| Mixed64 | 321 | 180 | .19599 | .18700 | .10155 | .09251 |
+
+Auto chooses overlap in five cases per seed (reduced direct for
+axis32/64 and mixed32/64, CG for tensor64), and fused direct in
+four. Both seeds' auto modes faster in all nine cases; geometric
+CPU ratios .673104/.667389 vs Stage215, .817031/.811886 vs fused.
+Forced CG converges in all18 cases but slower than Stage215 in
+eight. Maximum prediction difference across both seeds and
+all arms 7.81e-12; independent original-coordinate dense normal
+equation residual max1.42e-8 for overlap,5.57e-9 for auto.
+This is a conditional opportunity for richer local dictionaries,
+not evidence that the current learned dictionaries already
+exploit it.
+
+Separate isolated Linux processes, one fit per arm, same fixed
+mixed321 dictionary at131072 rows, K=4, pilot4096:
+Stage215 .90256s peak179592 KiB; fused .85995s peak178392 KiB;
+overlap CG .35230s peak165568 KiB; auto reduced direct .28429s
+peak167032 KiB. Process peak RSS includes interpreter, data,
+pilot and solver; no allocation-specific or general memory
+guarantee. Atom map has214 atoms,15 possible supports per row,
+27156 nonzero overlaps (~59.3% density), reduced width180.
+Retained overlap operator arrays (excluding pilot, projection
+solve and transient workspaces) total550312 bytes. The nonzero
+cross-family blocks are not assumed absent. No comparison against
+a materialized full population design; Stage215 already streams.
+The memory/timing comparison is one isolated synthetic stress
+case, not a representative real-data benchmark.

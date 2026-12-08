@@ -737,3 +737,76 @@ original evaluator, and the validation guard remains unchanged.
 All algebraic equalities are in real arithmetic. Numerical certificate
 checks the accumulated normal equations; independent tests recompute
 the dense objective and moments against original target data.
+
+
+## Shared hierarchical support-overlap final fit (Stage216)
+
+An accepted tensor/projection direction is often globally supported
+even though only four/two primitive knot functions are active at a
+row. Do not infer that its accepted-column Gram is sparse. Instead,
+group compatible functions by their exact coordinate and axis/pair.
+Take the union of coarse/fine breakpoints and prolong each original
+piecewise-linear or bilinear function to that grid, including
+centering and normalization. Raw/rank/hinge and cross-axis quadratic
+columns can be included in compatible groups. Clipped splines whose
+normalized knot values can exceed [-8,8], multiaxis projections,
+self-quadratics, singletons, and unsupported cases use original
+dense singleton evaluations. No false cross-group orthogonality
+assumption is made.
+
+Write the frozen accepted dictionary as A=B C, with sparse local
+interpolation design B and a fixed block coefficient map C.
+Each linear group uses two row-local atoms, each bilinear group
+four, and each singleton one. On the disjoint complement Q,
+accumulate M=B_Q^T B_Q and U=B_Q^T Y_Q in bounded 4096-row CSR
+blocks, retaining sparse overlap moments rather than rows. Atom
+Gram blocks within a single local grid have zeros where supports
+do not intersect. Across different groups, blocks can be dense.
+The exact coefficient Hessian action is
+
+(G_P + Lambda) v + C^T M C v,
+
+where G_P is the existing Stage215 unregularized pilot Gram.
+The right-hand side is H_P+C^T U. The original penalty is applied
+once. No full p-by-p complement Gram is necessary and no data
+rows are revisited by iterative optimization.
+
+For a group with q columns and a<q atoms, take the thin right
+singular vectors of the group's coefficient matrix as an orthonormal
+map T_g of width a, retaining all a directions (no tolerance-based
+rank truncation). The omitted null directions do not affect A and
+only increase the original equal ridge penalty. Intercept remains
+a separate singleton. Assemble block-orthogonal T; solve in the
+exact retained span with T^T Lambda T and map back beta=T z.
+For auto, use a reduced dense solve when r<=.75 p; otherwise
+pilot-whitened CG (simultaneous independent right-hand sides,
+40-iteration cap). Use a fresh transformed residual and the
+original-coordinate normal-equation residual as numerical
+certificates; failure falls back to the Stage215 streamed solve.
+The certificate checks exact factorized moments up to finite
+precision; independent tests also recompute the original dense
+objective. The existing pilot Gram remains dense, and reduced
+preconditioners/solves may be dense. This is not an end-to-end
+Gram-free training algorithm.
+
+For n_Q complement rows, s possible active atoms per row,
+a atoms and K outputs, the overlap accumulation requires
+O(n_Q (s^2+s K)) sparse arithmetic plus coordinate evaluation,
+with implementation-dependent sparse multiplication costs.
+It retains O(nnz(M)+nnz(C)+nnz(T)+a K+bs) atom-statistics and block
+workspace (b=4096), plus the existing pilot and small coefficient
+systems. In contrast, the dense complement path costs
+O(n_Q(p^2+p K)). Cross-group density, sparse overhead and the
+current small group widths can defeat this reduction. A conservative
+structural gate rejects those cases before scanning complement rows.
+
+The optional nested renderer exploits raw-knot nodes being a subset
+of the fine CDF nodes. One fine interval search determines both
+interpolants; keep coordinates in row-local C++ arrays and evaluate
+all selected recipes before advancing the row. It avoids constructing
+four coordinate matrices in the final complement pass. Preserve
+the original clipping and endpoint rules, and fall back for unsupported
+recipes, nonnested grids, unsafe slopes or unavailable compiler.
+This separate exact-arithmetic acceleration also helps ordinary
+dictionaries, where overlap is usually not beneficial. It does not
+change the outer logarithmic pilot or portable evaluator.

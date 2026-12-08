@@ -21,6 +21,7 @@ from cerm._internal.structured.logarithmic_search import pilot_rows
 def isolate_stage213(monkeypatch):
     monkeypatch.setenv("CERM_MULTIOUTPUT_214","off")
     monkeypatch.setenv("CERM_MULTIOUTPUT_215","off")
+    monkeypatch.setenv("CERM_MULTIOUTPUT_216","off")
 
 
 @pytest.mark.parametrize("m",[5,6,42,150,179])

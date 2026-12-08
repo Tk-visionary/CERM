@@ -464,7 +464,7 @@ def fit_multioutput_profile(X,Y,seed,mode,*,selection_only=False,discovery=None,
     return (basis,beta,diagnostics),diagnostics
 
 
-def fit_logarithmic_multioutput(X,Y,seed,mode,*,discovery=None,ledger=False):
+def fit_logarithmic_multioutput(X,Y,seed,mode,*,discovery=None,ledger=False,matrixfree=None):
     from .logarithmic_search import pilot_rows, uniform_pilot, final_moments
     n,d=X.shape;k=Y.shape[1]
     if n<256 or d>64 or k>64:
@@ -476,6 +476,8 @@ def fit_logarithmic_multioutput(X,Y,seed,mode,*,discovery=None,ledger=False):
         diag.update(search_rows=n,search_fraction=1.,logarithmic_pilot=False)
         if ledger and selected is not None:
             diag.update(reused_fit_rows=0,refit_rows=0,exact_moment_ledger=False)
+        if matrixfree is not None and selected is not None:
+            diag["matrixfree216"]="full_row"
         return selected,diag
     ix=uniform_pilot(n,m,seed+2121)
     Xp,Yp=X[ix],Y[ix]
@@ -503,8 +505,21 @@ def fit_logarithmic_multioutput(X,Y,seed,mode,*,discovery=None,ledger=False):
     if discovery in ("moment","compiled"):
         from .moment_discovery import CompiledDictionary
         renderer=CompiledDictionary(basis.grammar.active,d,basis.grammar.eval)
-    beta,gm,scale=final_moments(basis,X,Y,renderer=renderer,ledger=M,
-                               pilot_indices=ix if M is not None else None)
+    solved=None
+    if matrixfree in ("overlap","auto") and M is not None:
+        from .matrixfree216 import solve_overlap
+        solved,info=solve_overlap(basis,X,Y,ix,M,adaptive=matrixfree=="auto")
+        diag.update(info)
+    if solved is None:
+        raw_renderer=None
+        if matrixfree in ("auto","fused"):
+            from .nested_render216 import NestedRenderer
+            raw_renderer=NestedRenderer(basis.grammar)
+            diag["nested_renderer216"]=raw_renderer.fn is not None
+        beta,gm,scale=final_moments(basis,X,Y,renderer=renderer,ledger=M,
+                                   pilot_indices=ix if M is not None else None,raw_renderer=raw_renderer)
+    else:
+        beta,gm,scale=solved
     if ledger:
         diag.update(reused_fit_rows=m if M is not None else 0,
                     refit_rows=n-m if M is not None else n,

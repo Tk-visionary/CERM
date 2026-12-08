@@ -299,3 +299,43 @@ over the earlier eligible unweighted multi-output squared modes.
 No public signature, dependency, native ABI, or portable version
 change. Floating-point summation, near ties and validation boundaries
 can differ; equality of all selected dictionaries is not guaranteed.
+
+
+## Experimental shared-support final solver (Stage216)
+
+```bash
+CERM_FUSED_CPP=1 CERM_MULTIOUTPUT_216=auto python train.py
+```
+
+The auto arm retains Stage215 moment discovery and its exact pilot
+ledger. On a sampled fit with sufficiently rich shared-support
+functions, accumulate sparse knot-overlap moments once on the
+complement. Solve the original ridge objective without forming its
+full accepted-column complement Gram. Where the coefficient space
+has a substantially smaller exact right span, solve the reduced
+dense system; otherwise use a pilot-preconditioned conjugate-gradient
+operator on sparse overlap moments. This is not a promise that the
+original pilot Gram or every internal matrix is sparse.
+
+The conservative gate requires at least 96 accepted columns,
+4096 complement rows, at most one quarter as many possible nonzero
+support entries per row as accepted columns, and at most twice as
+many support atoms as accepted columns. The atom count is capped at
+2048 and a conservative sparse-workspace estimate at 192 MiB; these
+are not process-RSS caps. On a gate, workspace, or iterative
+certificate failure, use the original exact streamed Gram fit, with
+an optional fused fine/coarse coordinate and recipe renderer.
+The reduced direct branch requires reduced width <= .75 of the
+original width. Set CERM_MULTIOUTPUT_216=overlap to force an
+overlap/CG attempt subject to the workspace and numerical guards
+(research only; may be substantially slower). Set
+CERM_MULTIOUTPUT_216=fused to use only the nested native renderer
+and the exact Stage215 streamed fit. Compiler-free and unsupported
+recipe paths retain the original evaluator. The full-row and
+nonuniform-weight routes do not use the overlap solver.
+
+These modes take precedence over the earlier eligible unweighted
+multi-output squared routes, but remain off by default. No public
+signature, dependency or portable format change. The support
+factorization preserves functions and the original ridge in real
+arithmetic, not bitwise summation or an unconditional speedup.

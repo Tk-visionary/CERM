@@ -365,3 +365,38 @@ extern "C" void mixed_matrix214(const double* R,const double* Q,
     for(int i=0;i<n;++i) for(int l=0;l<q;++l)
         out[i*q+l]=recipe214(R,Q,U,T,rec+5*l,par+3*l,coeff,i,d);
 }
+
+// Stage216: the coarse raw-knot grid is a subset of the fine CDF grid.
+// Search the fine interval once, then evaluate both interpolants and
+// render accepted recipes in the same row-local coordinate workspace.
+extern "C" void nested_render216(const double* X,const double* lo,
+    const double* scale,const double* fx,const double* fy,const double* cx,
+    const double* cy,const int32_t* fs,const int32_t* cs,const int32_t* map,
+    const int32_t* rec,const double* par,const double* coeff,
+    int n,int d,int q,double* out) {
+    if(d<1 || d>64) return;
+    double R[64],Q[64],U[64],T[64];
+    for(int i=0;i<n;++i) {
+        for(int j=0;j<d;++j) {
+            const double x=X[i*d+j];
+            const int f0=fs[j],f1=fs[j+1]-1,c0=cs[j],c1=cs[j+1]-1;
+            if(x<=fx[f0]) {R[j]=fy[f0];T[j]=cy[c0];}
+            else if(x>=fx[f1]) {R[j]=fy[f1];T[j]=cy[c1];}
+            else {
+                int l=f0,h=f1;
+                while(h-l>1) {
+                    const int m=l+(h-l)/2;
+                    if(x<fx[m]) h=m; else l=m;
+                }
+                R[j]=fy[l]+(x-fx[l])*((fy[l+1]-fy[l])/(fx[l+1]-fx[l]));
+                const int a=map[l];
+                if(c1==c0) T[j]=cy[c0];
+                else T[j]=cy[a]+(x-cx[a])*((cy[a+1]-cy[a])/(cx[a+1]-cx[a]));
+            }
+            Q[j]=2*R[j]-1;
+            U[j]=2*std::min(1.5,std::max(-.5,(x-lo[j])/scale[j]))-1;
+        }
+        for(int l=0;l<q;++l)
+            out[i*q+l]=recipe214(R,Q,U,T,rec+5*l,par+3*l,coeff,0,d);
+    }
+}

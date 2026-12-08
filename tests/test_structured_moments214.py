@@ -17,6 +17,7 @@ from cerm._internal.structured.logarithmic_search import pilot_rows
 @pytest.fixture(autouse=True)
 def isolate_stage214(monkeypatch):
     monkeypatch.setenv("CERM_MULTIOUTPUT_215","off")
+    monkeypatch.setenv("CERM_MULTIOUTPUT_216","off")
 
 
 def dense_hash(ids,sign,b):

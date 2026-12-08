@@ -11,6 +11,11 @@ from cerm._internal.structured.multioutput_basis import (
 )
 
 
+@pytest.fixture(autouse=True)
+def isolate_stage215(monkeypatch):
+    monkeypatch.setenv("CERM_MULTIOUTPUT_216","off")
+
+
 @pytest.mark.parametrize("block",[1,17,4096])
 @pytest.mark.parametrize("mode",["empty","mixed","all"])
 def test_complement_counts_each_row_once(block,mode):
