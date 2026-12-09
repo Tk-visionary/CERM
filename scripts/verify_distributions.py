@@ -33,7 +33,7 @@ def _require_suffixes(names: set[str], suffixes: set[str], kind: str) -> None:
 
 ALLOWED_ROOT = {"__init__.py","_version.py","_show_versions.py",
                 "structured.py","portable_model.py","_internal","_portable"}
-KERNELS = {"hatmom.c","tree.c","native_local.c","split_moments.c","fused.cpp","curvature207.cpp","neighbors208.cpp"}
+KERNELS = {"hatmom.c","tree.c","native_local.c","split_moments.c","fused.cpp","curvature207.cpp","neighbors208.cpp","multiclass227.cpp"}
 
 
 def check_source_payload(names):
@@ -80,7 +80,7 @@ def verify_wheel(path: Path) -> None:
         if "cerm/_internal/__init__.py" not in names:
             raise RuntimeError("wheel is missing cerm._internal")
         for filename in ("cerm/portable_model.py","cerm/_portable/runtime.py",
-                         "cerm/_portable/codec.py","cerm/_portable/validation.py"):
+                         "cerm/_portable/codec.py","cerm/_portable/validation.py","cerm/_portable/multiclass_mix.py"):
             if filename not in names:
                 raise RuntimeError(f"wheel is missing portable inference: {filename}")
         _require_suffixes(names, THIRD_PARTY_LICENSE_SUFFIXES, "wheel")
@@ -122,6 +122,7 @@ def verify_sdist(path: Path) -> None:
         "/src/cerm/_version.py",
         "/src/cerm/portable_model.py",
         "/src/cerm/_portable/runtime.py",
+        "/src/cerm/_portable/multiclass_mix.py",
         "/src/cerm/structured.py",
         "/scripts/build_portable_runtime.py",
     }
