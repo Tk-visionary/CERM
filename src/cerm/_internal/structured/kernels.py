@@ -26,7 +26,7 @@ def _load(source):
         with tempfile.TemporaryDirectory(prefix="cerm-structured-") as tmp:
             target = Path(tmp) / "kernel.so"
             subprocess.run(
-                [cc, *(["-std=c++17"] if cpp else []), "-O3", "-ffp-contract=off", "-shared", "-fPIC",
+                [cc, *(["-std=c++17"] if cpp else []), *(["-march=native"] if source in ("curvature207.cpp","neighbors208.cpp") else []), "-O3", "-ffp-contract=off", "-shared", "-fPIC",
                  str(Path(__file__).with_name(source)), "-o", str(target), "-lm"],
                 check=True, capture_output=True, timeout=30,
             )

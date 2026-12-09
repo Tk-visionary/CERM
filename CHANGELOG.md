@@ -2,6 +2,82 @@
 
 ## Unreleased
 
+- Add opt-in Stage227 multiclass probability mixtures with bounded donor
+  exploration, mixed-precision head optimization, native multiresolution
+  posterior evaluation and compiler-free portable inference. Existing
+  default and estimator signatures unchanged. New mixture state requires
+  a current portable reader; transformed donor rows and labels are stored.
+
+
+- Add experimental unified residual direction, local-space and
+  resolution competition, with exact fine-to-coarse support
+  moments, bounded reusable geometry, and exact sparse-local
+  complement refits. Lean and balanced remain opt-in; neither
+  is a universal accuracy or speed improvement. No public API
+  or portable-format change.
+
+- Add experimental adaptive shared spatial spline blocks with
+  two-resolution support moments, joint conditional block selection,
+  and exact sparse-local/dense-parent complement fitting. Multi
+  and compact prioritize additional representation capacity rather
+  than promising a universal time reduction. Default and portable
+  v1 remain unchanged.
+
+- Add experimental shared-support knot-overlap final solves with
+  exact right-space compression, pilot-preconditioned iterative
+  optimization and a conservative structural gate; fuse nested
+  coordinate search and selected recipe evaluation for direct
+  complement fitting. Default and portable v1 remain unchanged.
+
+- Add experimental exact accepted-dictionary moment ledgers, reusing
+  pilot normal equations in a complement-only full-data refit and
+  recycling unsketched residual response moments. Defaults and
+  portable v1 are unchanged.
+
+- Add experimental direct multi-output candidate moments with
+  fused sparse-support shape/sketch statistics and a shared native
+  mixed-dictionary renderer. A separate compiled arm preserves the
+  Stage213 shared selection policy. Default estimator and portable
+  v1 are unchanged.
+
+- Add experimental full-inner-pool sparse residual shape statistics
+  and optional variance-gated stratified multi-output discovery,
+  retaining the outer logarithmic pilot and exact full-data fit.
+  Adaptive discovery can reduce sketch size but may increase fit
+  time or change accuracy. Default and portable v1 are unchanged.
+
+- Add experimental exact sparse spline statistics and shared
+  multi-output Gram/factor reuse, plus a separate logarithmic-size
+  structure pilot with full-data streamed quadratic refit. Default
+  estimator and portable v1 remain unchanged.
+
+- Add experimental multi-output quadratic profile moments, reusing
+  inner Gram and response blocks for validation and full refit.
+  Optional residual-driven finer spline enrichment with an incremental
+  holdout guard. Default model and portable v1 are unchanged.
+
+- Add experimental multiclass contrast Newton-PCG with a shared
+  feature Gram and exact coupled softmax Hessian actions, and separate
+  validation-gated adaptive ridge/local span synthesis. Reuse existing
+  portable v1 instructions and omit unused zero-coefficient centers.
+  The original default path remains unchanged.
+
+- Add experimental feature-space preconditioned Huber, joint softmax
+  and multilabel coefficient optimization, preserving the original
+  loss and ridge objective. Separately opt in to guarded loss-adapted
+  tensor enrichment for Huber and multi-output squared regression.
+  Current public signatures and portable v1 are unchanged.
+
+- Add optional bandwidth-preserving SIMD local-moment sharing
+  across neighbor counts and separate experimental shared metric
+  tree/query-to-local-solve fusion. Both off by default.
+
+- Add opt-in Stage207 full-view regression design reuse, binary
+  curvature-factor reuse and locally compiled weighted Gram/PCG
+  kernels with optimized-BLAS dispatch. Independently opt in to
+  experimental approximate residual-view screening; this changes
+  candidate selection and is not an accuracy-preserving guarantee.
+
 - Add experimental opt-in C++17 fused training kernels for primitive
   recipes, split statistics, weighted Hessian buffer assembly, local
   neighbor candidate banks and histogram/view screening; share binary

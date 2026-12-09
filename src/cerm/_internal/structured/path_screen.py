@@ -15,7 +15,10 @@ def select(A,B,y,v,G,stats,mode,policy):
  c=fit(A,y,pen,pre=chol(pi*(1-pi)*G+np.diag(pen)),mode=mode,stats=stats)
  f=A@c;r,w=LOGISTIC.newton_terms(y,f);w=np.maximum(w,1e-12)
  H=hessian(A,w,pen);g=A.T@r-pen*c
- out=[(loss(v,B@c),.5,c,pen,None)]
+ import os
+ from .reuse207 import enabled
+ reuse=os.environ.get("CERM_FINAL_REUSE_207","scale" if enabled() else "off")!="off"
+ out=[(loss(v,B@c),.5,c,pen,chol(H) if reuse else None)]
  if policy=='anchor':return out[0]
  for lam in (.1,2.):
   pp=np.full(p,lam);pp[0]=1e-6

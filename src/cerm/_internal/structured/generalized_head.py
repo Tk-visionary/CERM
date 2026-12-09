@@ -6,6 +6,7 @@ shares one factorization; coupled Softmax uses exact first derivatives
 and L-BFGS rather than a diagonal-Hessian approximation. Quantile uses
 ADMM on the original nonsmooth objective, with explicit residual checks.
 """
+import os
 import warnings
 import numpy as np
 from scipy.optimize import minimize
@@ -141,5 +142,10 @@ def fit_head(loss, A, y, pen, sample_weight=None):
         return b, dict(solver="adaptive_newton", converged=True,
                        gradient_inf=gm, iterations=stats.get("iterations",0))
     if isinstance(loss, (HuberLoss, SoftmaxLoss, IndependentLogisticLoss)):
+        # Keep the original small-sample path and expose the new
+        # solver independently of any dictionary changes.
+        if os.environ.get("CERM_HEAD_209")=="1" and len(A)>=256:
+            from .preconditioned_head import fit_preconditioned
+            return fit_preconditioned(loss,A,y,pen,sample_weight)
         return fit_gradient(objective, A, y, pen)
     raise ValueError("Unsupported generalized head")

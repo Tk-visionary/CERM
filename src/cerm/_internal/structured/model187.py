@@ -25,9 +25,11 @@ class AdaptiveBinary(FasterBinary):
   self.spec=list(m.snapshot['spec']);self.nbase=A.shape[1];self.extra=[];self.history=[]
   # Same regularization path for frozen control and perturb model.
   best=None;start=None;results={};prev=None;self.head_cpu=0.;self.shape_cpu=0.;self.candidate_cpu=0.;self.final_cpu=0.;t0=time.process_time()
+  inner_pre=None
   if getattr(self,'path_screen',None):
    from .path_screen import select
-   best=select(A,B,y[a],y[b],m.cached_gram,self.stats,self.mode,self.path_screen)[:4]
+   selected=select(A,B,y[a],y[b],m.cached_gram,self.stats,self.mode,self.path_screen)
+   best=selected[:4];inner_pre=selected[4]
   else:
    for lam in ((2.,.5,.1) if self.warm else (.1,.5,2.)):
     pen=np.full(A.shape[1],lam);pen[0]=1e-6
@@ -102,6 +104,9 @@ class AdaptiveBinary(FasterBinary):
    self.select_correction(X,y,a,b,A,B,c,pen,m.cached_coords)
   t0=time.process_time();pre=None
   if self.final:
+   if inner_pre is not None and len(inner_pre)==A.shape[1]:
+    from .reuse207 import final_preconditioner
+    pre=final_preconditioner(A,B,y[b],c,pen,inner_pre)
    # The full training set is the union of the inner sets. Reuse
    # the exact inner Hessian (if already cached), add validation
    # curvature at the same current logits, or approximate it by

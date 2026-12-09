@@ -48,7 +48,7 @@ def propose(sc,U,recs,mu,sd,rng,n,mode):
  if not ks:return [],0
  out=[];calls=0
  for w in ws:
-  scale=max(float(np.std(U@w)),.1);t=coordinate_t(U,w,scale)
+  proj=U@w;scale=max(float(np.std(proj)),.1);t=np.clip((proj/scale+3.)/6.,0.,1.)
   if hasattr(sc,"solve") and mode!="hatdense":
    K=max(ks);C,D,h0,mu0=moments(sc.X,sc.r,t,[K],True)[K]
    M=sym(D-C.T@sc.solve(C));items=[]

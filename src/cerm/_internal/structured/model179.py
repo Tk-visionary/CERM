@@ -18,7 +18,8 @@ class Model:
   best,pool=bank(m,A,B,beta,r,e,(tuple(z[a] for z in C),tuple(z[b] for z in C)),self.keep,self.cap,self.eps)
   self.recipe=choose_mix(pool,e,m.random_state+15231,best)[0];del pool,A,B;t1=time.process_time()
   self.X=X;self.Y=(y-m.center)/m.scale;self.spec=[(i,rec) for i,(rec,u) in m.local.items()]
-  self.A,p=final_design(m,X,self.spec,C);self.beta=np.r_[m.root,*[u for rec,u in m.local.values()]]
+  from .reuse207 import enabled,cached_design
+  self.A,p=(cached_design if enabled() else final_design)(m,X,self.spec,C);self.beta=np.r_[m.root,*[u for rec,u in m.local.values()]]
   self.r0=(y-p)/m.scale
   self.geo,self.transforms=final_geometry(m,self.A,self.beta,self.r0,C,self.recipe,self.cap)
   nroot=len(m.grammar.active);pen=np.r_[root_pen(nroot,m.audit['lam']),np.full(self.A.shape[1]-nroot,m.local_lam)]

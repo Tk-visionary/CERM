@@ -12,6 +12,9 @@ from .linear_algebra import chol,inv,sym
 from .losses import SquaredLoss, SmoothScalarLoss
 
 def hessian(A,w,pen):
+ from .reuse207 import native_gram
+ H=native_gram(A,w,pen)
+ if H is not None:return H
  # SYRK uses only lower triangle; mirror for scipy Cholesky.
  from .fused_native import weighted_design
  T=weighted_design(A,w)
@@ -22,6 +25,9 @@ def hessian(A,w,pen):
  return H
 
 def pcg(A,w,pen,g,L,limit=16,rtol=1e-8):
+ from .reuse207 import native_pcg
+ native=native_pcg(A,w,pen,g,L,limit,rtol)
+ if native is not None:return native
  x=np.zeros_like(g);r=g.copy()
  z=inv(L,r);d=z.copy();rz=float(r@z)
  tol=max(1e-11,rtol*np.linalg.norm(g))
