@@ -29,5 +29,6 @@ recursive-include src/cerm/_internal/structured *.c
 include src/cerm/_internal/structured/fused.cpp
 include src/cerm/_internal/structured/curvature207.cpp
 include src/cerm/_internal/structured/neighbors208.cpp
+include src/cerm/_internal/structured/multiclass227.cpp
 
 recursive-include requirements *.txt

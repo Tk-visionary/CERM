@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add opt-in Stage227 multiclass probability mixtures with bounded donor
+  exploration, mixed-precision head optimization, native multiresolution
+  posterior evaluation and compiler-free portable inference. Existing
+  default and estimator signatures unchanged. New mixture state requires
+  a current portable reader; transformed donor rows and labels are stored.
+
+
 - Add experimental unified residual direction, local-space and
   resolution competition, with exact fine-to-coarse support
   moments, bounded reusable geometry, and exact sparse-local

@@ -990,3 +990,26 @@ in structure discovery, while the final sparse-local
 accumulator avoids dense local feature work on complement
 rows. The outer polylogarithmic pilot is unchanged; all-row
 final fitting still requires at least a linear scan.
+
+## Stage227 experimental multiclass probability mixture
+
+An inner stratified pilot fits the global basis, and a guarded RBF span
+candidate competes with the root. Three-way cross-fitted structure selection
+provides calibration probabilities on the inner validation set. Final
+structure selection uses the entire inner validation set, and a native
+mixed-precision Newton-PCG head refits on all rows with an independent
+original-gradient check and reference fallback. This is not full OOF
+retraining; calibration can shift after the final refit.
+
+The local mixture uses two coordinate views, raw and supervised metrics,
+weighted 4/8/32-neighbor distributions and class-nearest distances.
+All donor coordinates come from inner training rows, with a logarithmic
+pilot-derived cap and an absolute 32768-row bound. Expert temperatures
+and a nonnegative partition-of-unity convex probability gate use the
+cross-selected calibration rows. Gate mass is capped at .8, retaining
+at least .2 of the parent probability. Multiclass decision scores are
+log probabilities for the mixture, so softmax recovers its probabilities.
+The data-only portable evaluator validates donor geometry, labels,
+temperatures and gate constraints, then uses a NumPy implementation
+with stable index ties; it requires no native compiler. Old portable
+files remain supported; older readers reject the new field.

@@ -20,8 +20,16 @@ class ReferenceHeads:
         # For log-link regression use log1p counts/amounts as a
         # representation surrogate; the actual head fits the original y.
         signal = np.log1p(y) if isinstance(self.loss,TweedieLoss) else y
+        self.mixture = None
         basis = None
         basis_diag = {}
+        if (isinstance(self.loss,SoftmaxLoss) and sample_weight is None and
+                os.environ.get("CERM_MULTICLASS_227")=="1"):
+            from .multiclass227 import fit
+            selected,basis_diag=fit(X,y,self.seed)
+            if selected is not None:
+                self.basis,self.beta,self.mixture,self.diagnostics=selected
+                return self
         mo_mode=os.environ.get("CERM_MULTIOUTPUT_211","off")
         if mo_mode not in ("profile","adaptive"):
             mo_mode="off"
@@ -98,10 +106,21 @@ class ReferenceHeads:
         self.diagnostics["weighted"] = sample_weight is not None
         return self
 
+    def _mixture_probability(self,X):
+        from .regional import localcoords
+        from .native_multiclass227 import posterior
+        from ..._portable.multiclass_mix import predict
+        p=self.loss.response(self.basis.transform(X)@self.beta)
+        return predict(p,localcoords(self.basis.grammar.coords(X)),self.mixture,posterior)
+
     def raw(self,X):
+        if getattr(self,"mixture",None) is not None:
+            return np.log(np.maximum(self._mixture_probability(X),1e-300))
         return self.basis.transform(X)@self.beta
 
     def predict(self,X):
+        if getattr(self,"mixture",None) is not None:
+            return self._mixture_probability(X)
         f = self.raw(X)
         if self.quantiles is not None:
             return np.maximum.accumulate(f,axis=1) if self.non_crossing=="cumulative_max" else f

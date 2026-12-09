@@ -185,6 +185,12 @@ class PortableBase:
                 q=vec(s["quantiles"])
                 require(beta.ndim==2 and beta.shape[1]==len(q) and len(q)>0 and
                         np.all((q>0)&(q<1)) and np.all(np.diff(q)>0),"invalid quantile head")
+        if "multiclass_mixture" in s:
+            from .multiclass_mix import validate
+            require(self._engine=="reference" and s["task"]=="multiclass" and
+                    s["loss"]=="softmax" and beta.ndim==2,"invalid mixture task")
+            validate(s["multiclass_mixture"],width,beta.shape[1])
+            keys+=" multiclass_mixture"
         if self._engine=="binary":
             keys+=" calibration hist"
             scale,bias=s["calibration"];number(scale);number(bias)
@@ -358,9 +364,15 @@ class PortableClassifier(PortableBase):
 
     def predict_proba(self,X):
         with threadpool_limits(limits=1):
-            f=self._raw(self._adapt(X))
+            A=self._adapt(X)
+            f=self._raw(A)
             if self._task=="multiclass":
-                return softmax(f,axis=1)
+                p=softmax(f,axis=1)
+                if "multiclass_mixture" in self._state:
+                    from .multiclass_mix import predict
+                    return predict(p,localcoords(self._design.coords(A)),
+                                   self._state["multiclass_mixture"])
+                return p
             p=np.clip(expit(f),1e-7,1-1e-7)
             return p if self._task=="multilabel" else np.column_stack([1-p,p])
 
@@ -370,6 +382,8 @@ class PortableClassifier(PortableBase):
 
     def decision_function(self,X):
         if self._task=="multiclass":
+            if "multiclass_mixture" in self._state:
+                return np.log(np.maximum(self.predict_proba(X),1e-300))
             with threadpool_limits(limits=1):
                 return self._raw(self._adapt(X))
         p=self.predict_proba(X)

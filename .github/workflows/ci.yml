@@ -55,13 +55,13 @@ jobs:
       - name: Lint
         run: python -m ruff check src tests scripts examples
       - name: Verify bundled C++17 kernel compiles
-        run: python -c "from cerm._internal.structured.kernels import _load; assert _load('fused.cpp') is not None and _load('curvature207.cpp') is not None and _load('neighbors208.cpp') is not None"
+        run: python -c "from cerm._internal.structured.kernels import _load; assert _load('fused.cpp') is not None and _load('curvature207.cpp') is not None and _load('neighbors208.cpp') is not None and _load('multiclass227.cpp') is not None"
       - name: Tests and coverage
         run: python -m pytest --cov=cerm --cov-report=term-missing
       - name: Structured Python fallback
         env:
           CERM_PERTURBATION_PYTHON: "1"
-        run: python -m pytest tests/test_structured_adaptive.py tests/test_structured_portable.py
+        run: python -m pytest tests/test_structured_adaptive.py tests/test_structured_portable.py tests/test_structured_multiclass227.py
       - name: Documentation
         run: python -m mkdocs build --strict
       - run: python -m pip check

@@ -1049,3 +1049,18 @@ policy. The matched ablation replay exactly preserves all54
 retained-mode RMSEs after trial-arm removal. All current/prior
 portable predictions checked in the benchmark agree with
 their respective fitted models within numerical tolerance.
+
+### Stage227 research evidence
+
+The frozen research wrapper was tested on Optdigits, Pendigits and
+Satimage (12 additional within-dataset splits and three historically
+reused official splits). Relative to Stage226, the former geometric
+log-loss/fit CPU ratios were .8991/.7977; the latter .8996/.7059.
+Three alternating fit repetitions per official dataset yielded a median
+CPU ratio .7639. The research results are not an independent dataset
+benchmark, do not imply superiority to tuned GBDTs, and are not a
+guarantee of the packaged implementation's speed. The packaged route
+adds class-coverage guards, a feasible gate projection, compiler-free
+inference and portable state validation. FP32 distances can change
+near-tie neighbor rankings. The donor/search cap alone is polylogarithmic
+in row count; all-row basis construction and the final fit are not.

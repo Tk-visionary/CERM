@@ -63,6 +63,8 @@ def snapshot(model):
                                                     extra=[(-1,r) for r in getattr(e.basis,"local_recipes",())]),
                    beta=e.beta, non_crossing=e.non_crossing,
                    quantiles=e.quantiles)
+        if getattr(e,"mixture",None) is not None:
+            out["multiclass_mixture"]=e.mixture
     elif task is not None:
         out.update(engine="binary", design=regional_state(e), beta=e.beta,
                    calibration=getattr(e,"calibration",(1.,0.)),

@@ -413,3 +413,23 @@ a sufficiently large canonical local suffix and Stage216
 direct fallback. Original portable recipes and public API
 remain unchanged. Nonuniform-weight and other loss routes
 are unchanged. Both modes are off by default.
+
+### Experimental Stage227 multiclass classifier
+
+```bash
+CERM_MULTICLASS_227=1 CERM_FUSED_CPP=1 python train.py
+```
+
+Use the usual `CERMClassifier(random_state=...).fit(X, y)`. The Stage227
+mixture is an explicit opt-in for unweighted multiclass problems with at
+least 256 rows and at most 32 classes and 64 adapted features, subject to
+class coverage and convergence checks. Unsupported cases fall back to the
+existing classifier path. It retains a bounded discovery pilot and donor
+set (at most 32768 donors); full training is not polylogarithmic.
+Set `CERM_PERTURBATION_PYTHON=1` to disable optional native kernels.
+
+Portable files for this route contain transformed donor coordinates and
+class labels. Treat them as potentially sensitive training-derived data.
+Use the current portable reader/runtime archive; previous readers reject
+the new mixture field rather than silently ignoring it. The default
+classifier and existing portable files are unchanged.

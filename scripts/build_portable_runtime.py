@@ -20,6 +20,7 @@ FILES=(
     "_internal/structured/vector_distribution.py",
     "_portable/__init__.py","_portable/codec.py","_portable/runtime.py",
     "_portable/primitives.py","_portable/distribution.py","_portable/validation.py",
+    "_portable/multiclass_mix.py",
 )
 INIT='''"""CERM inference-only runtime for portable model format v1."""
 from ._version import __version__
