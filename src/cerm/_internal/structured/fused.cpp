@@ -1,0 +1,216 @@
+// Fused structured evaluation kernels. C ABI, C++17, no external BLAS.
+// Keep the established floating point operations; never use fast-math.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstddef>
+#include <vector>
+
+namespace {
+inline double atom(const double* r,const double* q,const double* u,
+                   int kind,int a,int b,double t) {
+    switch(kind) {
+        case 0: return 1.;
+        case 1: return u[a];
+        case 2: return q[a];
+        case 3: return std::max(r[a]-t,0.);
+        case 4: return std::max(u[a]-t,0.);
+        case 5: return q[a]*q[b];
+        case 6: return u[a]*u[b];
+        default: return 0.;
+    }
+}
+}
+// Write directly to the final matrix, without advanced-indexing copies.
+extern "C" void primitive_matrix(const double* R,const double* Q,const double* U,
+ const int32_t* rec,const double* cut,int n,int d,int p,int width,double* out) {
+    for(int i=0;i<n;++i) {
+        const auto base=static_cast<std::size_t>(i)*d;
+        auto* z=out+static_cast<std::size_t>(i)*width;
+        for(int k=0;k<p;++k) {
+            const int32_t* v=rec+4*k;
+            z[v[3]]=atom(R+base,Q+base,U+base,v[0],v[1],v[2],cut[k]);
+        }
+    }
+}
+
+// One bin per row and split axis; reuse it across all recipes. Work on
+// a tile of recipe columns so the histogram stays cache-sized. No n*p
+// design or squared/weighted copies exist. Accumulate in original row
+// order within each disjoint bin, as in split_moments.c.
+extern "C" void recipe_split(const double* R,const double* Q,const double* U,
+ const double* res,const int32_t* rec,const double* thresholds,
+ const double* cuts,const int32_t* offsets,int n,int d,int p,
+ double* L,double* V,double* h,double* v) {
+    const int nc=offsets[d];
+    std::vector<int32_t> bin(static_cast<std::size_t>(n)*d,-1);
+    for(int i=0;i<n;++i) {
+        for(int j=0;j<d;++j) {
+            const int a=offsets[j],b=offsets[j+1];
+            int t=a;
+            while(t<b && R[static_cast<std::size_t>(i)*d+j]>cuts[t])++t;
+            if(t<b)bin[static_cast<std::size_t>(i)*d+j]=t;
+        }
+    }
+    constexpr int block=64;
+    std::vector<double> left(static_cast<std::size_t>(nc)*block);
+    std::vector<double> var(left.size());
+    double e[block],s[block];
+    for(int lo=0;lo<p;lo+=block) {
+        const int w=std::min(block,p-lo);
+        std::fill(left.begin(),left.end(),0.);
+        std::fill(var.begin(),var.end(),0.);
+        for(int i=0;i<n;++i) {
+            const auto base=static_cast<std::size_t>(i)*d;
+            for(int k=0;k<w;++k) {
+                const auto* z=rec+4*(lo+k);
+                const double a=atom(R+base,Q+base,U+base,z[0],z[1],z[2],thresholds[lo+k]);
+                e[k]=a*res[i];s[k]=a*a;
+                h[lo+k]+=e[k];v[lo+k]+=s[k];
+            }
+            for(int j=0;j<d;++j) {
+                const int t=bin[base+j];
+                if(t<0)continue;
+                auto* l=left.data()+static_cast<std::size_t>(t)*block;
+                auto* q=var.data()+static_cast<std::size_t>(t)*block;
+                for(int k=0;k<w;++k){l[k]+=e[k];q[k]+=s[k];}
+            }
+        }
+        for(int j=0;j<d;++j) {
+            for(int t=offsets[j]+1;t<offsets[j+1];++t) {
+                auto* l=left.data()+static_cast<std::size_t>(t)*block;
+                auto* q=var.data()+static_cast<std::size_t>(t)*block;
+                for(int k=0;k<w;++k){l[k]+=l[k-block];q[k]+=q[k-block];}
+            }
+        }
+        for(int t=0;t<nc;++t) {
+            auto off=static_cast<std::size_t>(t)*p+lo;
+            std::copy_n(left.data()+static_cast<std::size_t>(t)*block,w,L+off);
+            std::copy_n(var.data()+static_cast<std::size_t>(t)*block,w,V+off);
+        }
+    }
+}
+
+// Direct row-major -> weighted column-major BLAS input. One n*p
+// allocation instead of an elementwise product followed by a copy.
+extern "C" void weighted_transpose(const double* A,const double* sqrtw,
+ int n,int p,double* out) {
+    constexpr int tile=32;
+    for(int i=0;i<n;i+=tile)
+        for(int j=0;j<p;j+=tile)
+            for(int k=j;k<std::min(p,j+tile);++k)
+                for(int r=i;r<std::min(n,i+tile);++r)
+                    out[static_cast<std::size_t>(k)*n+r]=A[static_cast<std::size_t>(r)*p+k]*sqrtw[r];
+}
+
+// Fused gather, normalized radial weights, and centered local ridge.
+// The per-query workspace replaces batch n*k*d temporary arrays.
+// Preserve the existing k-specific Gaussian bandwidth and penalty.
+extern "C" void linear_bank(const double* A,const double* B,const double* y,
+ const double* dist,const int64_t* ix,int n,int K,int d,
+ const int64_t* ks,int nk,double* mean,double* linear) {
+    // Caller limits d <=12 and K<=64.
+    double diff[64*12],z[64*12],r[64],w[64],mu[12],H[144],b[12],u[12];
+    for(int i=0;i<n;++i) {
+        const auto* query=B+static_cast<std::size_t>(i)*d;
+        const auto* dd=dist+static_cast<std::size_t>(i)*K;
+        const auto* ii=ix+static_cast<std::size_t>(i)*K;
+        for(int t=0;t<K;++t) {
+            const auto* a=A+static_cast<std::size_t>(ii[t])*d;
+            r[t]=y[ii[t]];
+            for(int j=0;j<d;++j)diff[t*d+j]=a[j]-query[j];
+        }
+        for(int s=0;s<nk;++s) {
+            const int k=static_cast<int>(ks[s]);
+            const double h=std::max(dd[k-1],1e-8);
+            double sum=0.;
+            for(int t=0;t<k;++t) {
+                const double x=dd[t]/h;
+                w[t]=std::exp(-2.*(x*x));sum+=w[t];
+                for(int j=0;j<d;++j)z[t*d+j]=diff[t*d+j]/h;
+            }
+            std::fill_n(mu,d,0.);std::fill_n(H,d*d,0.);std::fill_n(b,d,0.);
+            double ym=0.;
+            for(int t=0;t<k;++t) {
+                w[t]/=sum;ym+=w[t]*r[t];
+                for(int j=0;j<d;++j)mu[j]+=w[t]*z[t*d+j];
+            }
+            for(int t=0;t<k;++t) {
+                for(int j=0;j<d;++j)u[j]=z[t*d+j]-mu[j];
+                const double rr=w[t]*(r[t]-ym);
+                for(int j=0;j<d;++j) {
+                    b[j]+=u[j]*rr;
+                    const double q=w[t]*u[j];
+                    for(int l=0;l<=j;++l)H[j*d+l]+=q*u[l];
+                }
+            }
+            for(int j=0;j<d;++j)H[j*d+j]+=.05;
+            for(int j=0;j<d;++j) {
+                double v=H[j*d+j];
+                for(int l=0;l<j;++l)v-=H[j*d+l]*H[j*d+l];
+                H[j*d+j]=std::sqrt(std::max(v,1e-30));
+                for(int a=j+1;a<d;++a) {
+                    v=H[a*d+j];
+                    for(int l=0;l<j;++l)v-=H[a*d+l]*H[j*d+l];
+                    H[a*d+j]=v/H[j*d+j];
+                }
+            }
+            for(int j=0;j<d;++j) {
+                double v=b[j];
+                for(int l=0;l<j;++l)v-=H[j*d+l]*b[l];
+                b[j]=v/H[j*d+j];
+            }
+            for(int j=d-1;j>=0;--j) {
+                double v=b[j];
+                for(int l=j+1;l<d;++l)v-=H[l*d+j]*b[l];
+                b[j]=v/H[j*d+j];
+            }
+            double pred=ym;
+            for(int j=0;j<d;++j)pred-=mu[j]*b[j];
+            mean[static_cast<std::size_t>(s)*n+i]=ym;
+            linear[static_cast<std::size_t>(s)*n+i]=pred;
+        }
+    }
+}
+
+// Column-major bin coordinates; each candidate reads one or two
+// contiguous columns. Reuse quantization and avoid per-candidate IDs.
+extern "C" void histogram_moments(const int32_t* bins,const double* r,
+ const double* w,const int32_t* axes,int n,int k,int count,int size,
+ double* g,double* h) {
+    for(int c=0;c<count;++c) {
+        const auto* a=bins+static_cast<std::size_t>(axes[2*c])*n;
+        const int j=axes[2*c+1];
+        auto* G=g+static_cast<std::size_t>(c)*size;
+        auto* H=h+static_cast<std::size_t>(c)*size;
+        if(j<0) {
+            for(int i=0;i<n;++i){G[a[i]]+=r[i];H[a[i]]+=w[i];}
+        } else {
+            const auto* b=bins+static_cast<std::size_t>(j)*n;
+            for(int i=0;i<n;++i){const int t=k*a[i]+b[i];G[t]+=r[i];H[t]+=w[i];}
+        }
+    }
+}
+
+// Fold order is fixed by the caller. Accumulate the two independent
+// residual sums and counts without constructing pair-ID or fold copies.
+extern "C" void fold_moments(const int32_t* bins,const double* r,
+ const int32_t* axes,int n,int n0,int k,int count,int size,
+ double* g0,double* g1,double* c0,double* c1) {
+    for(int c=0;c<count;++c) {
+        const auto* a=bins+static_cast<std::size_t>(axes[2*c])*n;
+        const int j=axes[2*c+1];
+        auto* G0=g0+static_cast<std::size_t>(c)*size;
+        auto* G1=g1+static_cast<std::size_t>(c)*size;
+        auto* C0=c0+static_cast<std::size_t>(c)*size;
+        auto* C1=c1+static_cast<std::size_t>(c)*size;
+        if(j<0) {
+            for(int i=0;i<n0;++i){G0[a[i]]+=r[i];C0[a[i]]+=1.;}
+            for(int i=n0;i<n;++i){G1[a[i]]+=r[i];C1[a[i]]+=1.;}
+        } else {
+            const auto* b=bins+static_cast<std::size_t>(j)*n;
+            for(int i=0;i<n0;++i){const int t=k*a[i]+b[i];G0[t]+=r[i];C0[t]+=1.;}
+            for(int i=n0;i<n;++i){const int t=k*a[i]+b[i];G1[t]+=r[i];C1[t]+=1.;}
+        }
+    }
+}

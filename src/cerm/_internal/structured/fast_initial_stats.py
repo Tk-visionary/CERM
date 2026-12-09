@@ -2,7 +2,15 @@
 import numpy as np
 
 def pairs(R,r):
- n,d=R.shape;ii,jj=np.triu_indices(d,1);bins=np.minimum((R*5).astype(int),4);out=[]
+ n,d=R.shape;ii,jj=np.triu_indices(d,1)
+ if d>=8:
+  from .fused_native import hist_moments
+  axes=list(zip(ii.tolist(),jj.tolist()))
+  fused=hist_moments(R,r,np.ones(n),5,axes)
+  if fused is not None:
+   h,c=fused;g=np.sum(h*h/(c+3.),axis=1)
+   return [(float(x),int(a),int(b)) for x,a,b in zip(g,ii,jj)]
+ bins=np.minimum((R*5).astype(int),4);out=[]
  for lo in range(0,len(ii),64):
   i,j=ii[lo:lo+64],jj[lo:lo+64];m=len(i)
   ids=(5*bins[:,i]+bins[:,j]+25*np.arange(m)[None,:]).ravel()
@@ -13,6 +21,9 @@ def pairs(R,r):
  return out
 
 def matrix(C,recs,eval_rec):
+ from .fused_native import primitive_matrix
+ fused=primitive_matrix(C,recs,eval_rec)
+ if fused is not None:return fused
  n=len(C[0]);m=len(recs);Z=np.empty((n,m));groups={}
  for j,r in enumerate(recs):groups.setdefault(r[0],[]).append((j,r))
  for typ,g in groups.items():

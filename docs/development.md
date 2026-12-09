@@ -33,3 +33,9 @@ for the mathematical scope and executable witnesses. Current loss/solver numeric
 tests are under tests/test_structured*.py. Keep large research datasets
 and generated artifacts out of the package. Preserve license and
 third-party notices and original provenance records.
+
+
+The reference Linux CI explicitly verifies C++17 kernel compilation
+and runs native/reference numerical oracles. The latest-dependency
+job also enables CERM_FUSED_CPP=1 for the full suite; unavailable
+native compilers on other platforms retain fallback behavior.

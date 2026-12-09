@@ -287,3 +287,42 @@ its estimators until requested, so load_portable does not load sklearn.
 Floating-point library/platform differences and nearest-neighbor ties
 can affect results; same-stack exact replay is tested, cross-stack
 agreement is numerical rather than a bitwise cross-platform guarantee.
+
+
+## Fused native training kernels (Stage206)
+
+Opt-in CERM_FUSED_CPP=1 keeps the same candidate sets, ridge penalties,
+validation policy and loss. It replaces selected memory-bound operations:
+
+- Primitive recipe evaluation writes directly into the final design.
+  Complex recipes continue to use the original evaluator.
+- Conditional split statistics evaluate a tile of 64 primitive recipes
+  per row, compute signed and squared terms, and accumulate disjoint
+  bins then prefix them. A precomputed row/axis bin index is shared
+  across recipe tiles. No pilot A, A*A or A*r matrix is materialized
+  on this path. The original dense BLAS fallback resolves near ties.
+  The final candidate-by-recipe moment tables are still allocated.
+- Weighted Hessian setup writes the scaled design directly into a
+  column-major SYRK input buffer, avoiding the additional full-sized
+  temporary. The numerical BLAS product and Newton/PCG solver remain
+  unchanged.
+- Local linear candidate banks gather donor differences once per
+  query for d=3..12, using per-query scratch for normalized weights,
+  centered Gram and cross moments and a small Cholesky solve. Preserve
+  each candidate's original k-dependent bandwidth and ridge; neighbor
+  indices still come from SciPy's existing KD-tree path. Other shapes
+  retain the established implementation.
+- Batched histogram moments share quantized columns and avoid candidate
+  ID vectors. Fold-based regression view screening shares one permuted
+  bin matrix per resolution and caps moment scratch at 128 candidates.
+  Binary histogram candidate rounds share residual/curvature vectors
+  and train/validation coordinates, including the zero-initialized
+  first offset step. These latter cache reuses also apply without C++.
+
+All native kernels are optional and preserve the reference arithmetic
+up to floating-point rounding. Compilation uses C++17, -O3 and
+-ffp-contract=off, not fast-math. The current native backend is not
+an end-to-end C++ trainer. Search control, coefficient solving,
+neighbor queries and final portable evaluation remain in Python
+with NumPy/SciPy/BLAS. Native buffers are not serialized, and the
+portable v1 model format is unchanged.

@@ -54,6 +54,8 @@ jobs:
           python scripts/check_runtime_dependencies.py
       - name: Lint
         run: python -m ruff check src tests scripts examples
+      - name: Verify bundled C++17 kernel compiles
+        run: python -c "from cerm._internal.structured.kernels import _load; assert _load('fused.cpp') is not None"
       - name: Tests and coverage
         run: python -m pytest --cov=cerm --cov-report=term-missing
       - name: Structured Python fallback
@@ -76,7 +78,10 @@ jobs:
           cache: pip
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e ".[test]"
-      - run: python -m pytest
+      - name: Tests with optional fused C++ path enabled
+        env:
+          CERM_FUSED_CPP: "1"
+        run: python -m pytest
       - run: python -m pip check
 
   minimum-compatibility:

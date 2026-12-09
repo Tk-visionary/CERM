@@ -183,3 +183,51 @@ runtime. All 32 evaluated output arrays matched on the reference stack;
 the latest dependency stack (NumPy 2.5.5, SciPy 1.18.1, pandas 3.1.2)
 had maximum absolute difference 8.44e-14. These were the two local VM
 environments, not a cross-OS test or proof for every possible dataset.
+
+
+## Fused C++ training experiment (Stage206)
+
+Fixed historical panel, 16 regression datasets x2 splits and 13 binary
+datasets x2 splits (default histogram strategy). Compare an immutable
+Stage205 source archive under a separate Python module namespace against
+the opt-in Stage206 C++ implementation in the same process. One BLAS
+thread, three alternating fits per condition; median process CPU time,
+warm imports/kernels, no outer-test selection. Final results:
+
+| Metric | Regression (32) | Binary (26) |
+| --- | ---: | ---: |
+| Stage206/205 fit CPU paired geometric mean | .930849 | .912183 |
+| Ratio of summed per-condition median fit CPU | .908092 | .856253 |
+| Faster conditions | 32/32 | 25/26 |
+| Paired geometric metric ratio | 1.000000000000001 | 1.0 |
+| Exact full held-out prediction arrays | 11/32 | 26/26 |
+| Maximum absolute prediction difference | 2.0322e-12 | 0 |
+
+The opt-in C++ replay across the full historical 110 point conditions
+also preserves all 78 binary log losses exactly, with maximum absolute
+RMSE difference 1.2824e-14 for the 32 regression conditions. The
+default path reproduces all 110 historical metrics exactly. Portable
+restoration matches each fitted model exactly on this numerical stack.
+
+Microbenchmarks (nine alternating calls, warmed, same VM) isolate
+fused operations: at 512 pilot rows, 57-feature split moment calculation
+uses .447 of reference CPU; 64-feature primitive matrix construction
+uses .231. Local linear candidate evaluation (1000 query rows, fixed
+neighbor lists, d=4/8/12) uses .402/.453/.526. Binary histogram search
+at 3450x57 and 14265x10 uses .638/.357. Weighted Hessian setup and
+SYRK together are still BLAS-dominated, with .925-.991 of reference
+CPU for the measured sizes. These measurements were made before the
+final bounded fold-screen tiling and pair-screen reuse; the listed
+isolated kernels were unchanged by those edits. Split64 traced
+Python/NumPy peak allocation fell from 86145851 to 31999755 bytes;
+tracemalloc excludes native scratch (the C++ split adds at most the
+row/axis bin table and two candidate-by-64 scratch tables), so this
+is not a process RSS measurement. First C++ compilation wall time
+was about .86s, excluded from steady-state fit timings.
+
+No accuracy, throughput or speed advantage over competing GBDT
+estimators is claimed by this experiment. A small number of datasets
+and a reused development panel do not establish a universal speedup.
+The default remains non-C++ because cold compilation can dominate
+short-lived fits. Subsequent work should improve reuse of full-row
+designs, residual smoothing and Newton curvature/preconditioners.

@@ -18,14 +18,15 @@ _lock = threading.RLock()
 
 @lru_cache(maxsize=None)
 def _load(source):
-    cc = shutil.which("cc")
+    cpp = source.endswith(".cpp")
+    cc = shutil.which("c++" if cpp else "cc")
     if cc is None or os.name != "posix":
         return None
     try:
         with tempfile.TemporaryDirectory(prefix="cerm-structured-") as tmp:
             target = Path(tmp) / "kernel.so"
             subprocess.run(
-                [cc, "-O3", "-ffp-contract=off", "-shared", "-fPIC",
+                [cc, *(["-std=c++17"] if cpp else []), "-O3", "-ffp-contract=off", "-shared", "-fPIC",
                  str(Path(__file__).with_name(source)), "-o", str(target), "-lm"],
                 check=True, capture_output=True, timeout=30,
             )

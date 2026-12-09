@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add experimental opt-in C++17 fused training kernels for primitive
+  recipes, split statistics, weighted Hessian buffer assembly, local
+  neighbor candidate banks and histogram/view screening; share binary
+  histogram residual and curvature terms. Preserve portable v1 and
+  compiler-free fallback.
+
 - **Breaking alpha migration:** remove the legacy finite-state, fused,
   ridge/generalized/multi-task and previous perturbation engine implementations,
   historical constructor/configuration APIs, native platform-wheel pipeline

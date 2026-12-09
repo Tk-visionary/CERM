@@ -7,20 +7,23 @@ from .adaptive_views import variogram
 
 def screen(U,r,seed):
  n,d=U.shape;I=np.random.default_rng(seed).permutation(n);folds=np.array_split(I,2)
- a=np.clip((U+1.5)/3,0,1)
- bins={k:np.minimum((a*k).astype(int),k-1) for k in (5,8,9,16,32)}
- rr=[r[ix] for ix in folds];groups=[(i,) for i in range(d)]+[(i,j) for i in range(d) for j in range(i+1,d)]
- scores=[]
- for ax in groups:
-  best=-np.inf
-  for k in ((8,16,32) if len(ax)==1 else (5,9)):
-   b=bins[k];ids=b[:,ax[0]] if len(ax)==1 else k*b[:,ax[0]]+b[:,ax[1]]
-   size=k**len(ax);z=[ids[ix] for ix in folds]
-   c=[np.bincount(t,minlength=size) for t in z];h=[np.bincount(t,weights=y,minlength=size) for t,y in zip(z,rr)]
-   p=h[0]/(c[0]+3.);q=h[1]/(c[1]+3.)
-   total=np.sum(2*h[1]*p-c[1]*p*p)+np.sum(2*h[0]*q-c[0]*q*q)
-   best=max(best,total/n)
-  scores.append((best,ax))
+ from .fused_native import fold_scores
+ scores=fold_scores(U,r,I)
+ if scores is None:
+  a=np.clip((U+1.5)/3,0,1)
+  bins={k:np.minimum((a*k).astype(int),k-1) for k in (5,8,9,16,32)}
+  rr=[r[ix] for ix in folds];groups=[(i,) for i in range(d)]+[(i,j) for i in range(d) for j in range(i+1,d)]
+  scores=[]
+  for ax in groups:
+   best=-np.inf
+   for k in ((8,16,32) if len(ax)==1 else (5,9)):
+    b=bins[k];ids=b[:,ax[0]] if len(ax)==1 else k*b[:,ax[0]]+b[:,ax[1]]
+    size=k**len(ax);z=[ids[ix] for ix in folds]
+    c=[np.bincount(t,minlength=size) for t in z];h=[np.bincount(t,weights=y,minlength=size) for t,y in zip(z,rr)]
+    p=h[0]/(c[0]+3.);q=h[1]/(c[1]+3.)
+    total=np.sum(2*h[1]*p-c[1]*p*p)+np.sum(2*h[0]*q-c[0]*q*q)
+    best=max(best,total/n)
+   scores.append((best,ax))
  # Tie tolerance on the cutoff; use literal original score for
  # nearly tied candidates, including structurally identical columns.
  one=sorted([x for x in scores if len(x[1])==1],reverse=True)

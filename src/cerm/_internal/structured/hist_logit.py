@@ -28,36 +28,43 @@ def roughness(k,d,lam):
 def moment(ids,r,w,size):
  return np.bincount(ids,weights=r,minlength=size),np.bincount(ids,weights=w,minlength=size)
 
-def offset(ids,f,y,k,d,lam,iterations=1):
+def offset(ids,f,y,k,d,lam,iterations=1,terms=None):
  R=roughness(k,d,lam);q=np.zeros(k**d)
- for _ in range(iterations):
-  r,w=LOGISTIC.histogram_terms(y,f+q[ids]);h,v=moment(ids,r,w,len(q))
+ for it in range(iterations):
+  r,w=terms if it==0 and terms is not None else LOGISTIC.histogram_terms(y,f+q[ids])
+  h,v=moment(ids,r,w,len(q))
   H=R+np.diag(v);g=h-R@q
   step=solve(H,g,assume_a='pos',check_finite=False)
   q=np.clip(q+np.clip(step,-2.,2.),-3.,3.)
  return q
 
-def candidates(C,f,y,wide=True,keep=12):
- r,w=LOGISTIC.histogram_terms(y,f);out=[]
+def candidates(C,f,y,wide=True,keep=12,terms=None,coordinates=None):
+ r,w=LOGISTIC.histogram_terms(y,f) if terms is None else terms;out=[]
  scale=max(float(np.std(f)),.5)
+ from .fused_native import hist_moments
+ def scores(U,k,axes):
+  fused=hist_moments(U,r,w,k,axes)
+  if fused is not None:
+   g,v=fused
+   return np.sum(g*g/(v+1.),axis=1).tolist()
+  out=[]
+  for ax in axes:
+   ids=bins(U,ax,k);g,v=moment(ids,r,w,k**len(ax))
+   out.append(float(np.sum(g*g/(v+1.))))
+  return out
  for mode in ('rank','raw','logit'):
-  U=coord(C,f,mode,scale);d=U.shape[1];axes=[]
-  for j in range(d):
-   k=8;ids=bins(U,(j,),k);g,v=moment(ids,r,w,k)
-   val=float(np.sum(g*g/(v+1.)))
-   axes.append((val,j))
-   out.append((val,mode,(j,),k,scale))
-  top=[j for _,j in sorted(axes,reverse=True)[:min(d,8)]]
-  for j in top[:4]:
-   k=16;ids=bins(U,(j,),k);g,v=moment(ids,r,w,k)
-   out.append((float(np.sum(g*g/(v+1.))),mode,(j,),k,scale))
+  U=coord(C,f,mode,scale) if coordinates is None else coordinates[mode]
+  d=U.shape[1]
+  axes=[(j,) for j in range(d)]
+  val=scores(U,8,axes)
+  out.extend((z,mode,ax,8,scale) for z,ax in zip(val,axes))
+  top=[j for _,j in sorted(zip(val,range(d)),reverse=True)[:min(d,8)]]
+  axes=[(j,) for j in top[:4]]
+  out.extend((z,mode,ax,16,scale) for z,ax in zip(scores(U,16,axes),axes))
   if wide:
-   for ii,i in enumerate(top):
-    for j in top[ii+1:]:
-     k=6;ids=bins(U,(i,j),k);g,v=moment(ids,r,w,k*k)
-     out.append((float(np.sum(g*g/(v+1.))),mode,(i,j),k,scale))
- # Retain both marginal and interaction candidates, not just raw gain
- # winners with the largest number of bins.
+   axes=[(i,j) for ii,i in enumerate(top) for j in top[ii+1:]]
+   out.extend((z,mode,ax,6,scale) for z,ax in zip(scores(U,6,axes),axes))
+ # Retain both marginal and interaction candidates.
  one=sorted([v for v in out if len(v[2])==1],reverse=True)[:keep//2]
  two=sorted([v for v in out if len(v[2])==2],reverse=True)[:keep//2]
  return one+two
@@ -75,10 +82,15 @@ class Hist(AdaptiveBinary):
    if np.mean(LOGISTIC.pointwise(yb,v))<.15:self.calibration=(s,z);f=s*f+z;v=s*v+z
   for _ in range(self.rounds):
    old=LOGISTIC.pointwise(yb,v);best=None;score=0.
-   for _,mode,ax,k,scale in candidates(C,f,ya,self.wide):
-    U=coord(C,f,mode,scale);W=coord(V,v,mode,scale)
-    ia=bins(U,ax,k);ib=bins(W,ax,k)
-    q=offset(ia,f,ya,k,len(ax),self.hl,self.iterations)
+   # Cache terms and transformed coordinates for the whole correction
+   # round. Candidate offsets all start at zero, hence share these terms.
+   terms=LOGISTIC.histogram_terms(ya,f)
+   scale=max(float(np.std(f)),.5)
+   coords={mode:coord(C,f,mode,scale) for mode in ('rank','raw','logit')}
+   valid={mode:coord(V,v,mode,scale) for mode in coords}
+   for _,mode,ax,k,scale in candidates(C,f,ya,self.wide,terms=terms,coordinates=coords):
+    ia=bins(coords[mode],ax,k);ib=bins(valid[mode],ax,k)
+    q=offset(ia,f,ya,k,len(ax),self.hl,self.iterations,terms=terms)
     for amp in (.5,1.):
      vv=v+amp*q[ib];g=old-(LOGISTIC.pointwise(yb,vv))
      z=float(g.mean()-self.guard*g.std()/np.sqrt(len(v))-.001*old.mean())
